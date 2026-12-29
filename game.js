@@ -836,7 +836,7 @@ async function startStage(s) {
   await say(`ステージ ${s + 1}　${esc(AREAS[area].name)}`);
   await sleep(300);
   // そのエリアの 単語ぜんぶから、毎回 ちがう 組み合わせを えらぶ
-  stageWords = shuffle(stagesIn(area).flatMap(x => STAGES[x])).slice(0, STAGES[s].length);
+  stageWords = shuffle(pickStageWords(stagesIn(area).flatMap(x => STAGES[x]), STAGES[s].length));
   const ws = stageWords.slice();
   for (let i = 0; i < ws.length; i++) {
     const r = await encounter(ws[i], i, ws.length);
@@ -1026,13 +1026,25 @@ async function prologue() {
 }
 // ---------- ① 復習の草むら：まちがえた ことば・しばらく 見ていない ことばが 出やすい ----------
 const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+// 単語アプリと おなじ 考え方：まちがえた ことばは すぐ また 出る・正解した ことばは しばらく 出ない（正解が つづくほど 間が あく）
+const GAPS = [4, 25, 80, 250, 800];
 function noteWord(w, ok) {
-  save.rv = save.rv || {}; const r = save.rv[w] || { x: 0 };
-  r.t = today(); r.x = ok ? Math.max(0, r.x - 1) : r.x + 2; save.rv[w] = r;
+  save.rv = save.rv || {}; const r = save.rv[w] || { x: 0 }; const n = save.qn = (save.qn || 0) + 1;
+  r.t = today(); r.x = ok ? Math.max(0, r.x - 1) : r.x + 2;
+  if (ok) { if (r.last !== n - 1 || r.lw !== w) r.b = Math.min(GAPS.length - 1, Math.max(1, (r.b == null ? 0 : r.b) + 1)); r.due = n + GAPS[r.b]; }
+  else { r.b = 0; r.due = n + 3; r.ng = (r.ng || 0) + 1; }
+  r.last = n; r.lw = w; save.rv[w] = r;
+}
+// ステージに 出す ことばを えらぶ：①出す時期が来た まちがえた ことば ②まだ 出ていない ことば ③時期が来た 正解ずみ ④それでも 足りなければ 時期が 近い じゅん
+function pickStageWords(pool, n) {
+  const qn = save.qn || 0, rv = save.rv || {}, seen = new Set();
+  const uniq = shuffle(pool).filter(w => !seen.has(w.w) && seen.add(w.w));
+  const rank = w => { const r = rv[w.w]; if (!r || r.due == null) return r ? 1.5 : 2; if (r.due <= qn) return r.b === 0 ? 0 : 1; return 3 + (r.due - qn) / 1000; };
+  return uniq.map(w => [rank(w) + Math.random() * .3, w]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
 }
 function reviewPick(pool) {
   const d = today(), rv = save.rv || {};
-  const score = w => { const r = rv[w.w], c = save.cards[w.w]; return (r ? r.x * 3 : 0) + Math.min(10, d - (r && r.t != null ? r.t : d - 10)) + (!c || c.lv < 2 ? 3 : 0) + Math.random() * 3; };
+  const qn = save.qn || 0; const score = w => { const r = rv[w.w], c = save.cards[w.w]; return (r && r.due != null ? (r.due <= qn ? (r.b === 0 ? 12 : 6) : -8) : 0) + (r ? r.x * 3 : 0) + Math.min(10, d - (r && r.t != null ? r.t : d - 10)) + (!c || c.lv < 2 ? 3 : 0) + Math.random() * 3; };
   let best = null, bs = -1; for (const w of pool) { const s = score(w); if (s > bs) { bs = s; best = w; } }
   return best;
 }
@@ -1157,7 +1169,7 @@ async function bossPhase2(E) {
 async function reorderOnce(q, toks) {
   let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k)) pool.reverse();
   const built = [];
-  msgEl.innerHTML = 'ボスが じゅもんを ばらばらにした！<span class="tr">正しい じゅんばんに ならべよう</span>';
+  msgEl.innerHTML = `ボスが じゅもんを ばらばらにした！<span class="tr">${esc(q.t || '正しい じゅんばんに ならべよう')}</span>`;
   await new Promise(res => {
     const draw = () => {
       acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ</span><span class="built">${built.map(x => esc(x.t)).join(' ') || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">訳を見る</button></div>`;
@@ -1781,6 +1793,7 @@ async function dungeon(di) {
     while (!ok) {
       let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k) && toks.length > 1) pool.reverse();
       const built = [];
+      msgEl.innerHTML = `ならべかえよう！<span class="tr">${esc(st.floors[F.i].ja || '')}</span>`;
       const draw = () => {
         acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ（${F.i + 1}かいの石版の文）</span><span class="built">${built.map(x => esc(x.t)).join(sep) || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">石版の訳を見る</button></div>`;
       };
