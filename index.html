@@ -43,6 +43,7 @@ button{font:inherit;color:inherit;background:var(--win2);border:2px solid #fffff
 button:hover:not(:disabled){background:#1e1e2e}
 button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button:disabled{opacity:.4;cursor:default}
+.setbox{display:contents}.setbox[hidden]{display:none}
 .hud button{min-height:40px;padding:4px 10px;font-size:14px}
 .row{display:flex;flex-wrap:wrap;gap:10px}
 .choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -89,6 +90,7 @@ button:disabled{opacity:.4;cursor:default}
 .tiles{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .tile{font-size:19px;background:#fffaf0;color:#3a1d6e;border-color:#2b1d0e}
 .tile:hover{background:#ffe9b0!important}
+.tile.used{visibility:hidden}
 .built{display:block;min-height:1.6em;color:#fff}.built.okk{color:var(--ok)}
 #acts .choices kbd{font:inherit;color:#8a7a9a;font-size:13px;margin-right:6px}
 @keyframes sh{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
@@ -168,6 +170,9 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:0 2px 0 var(--
 .node:hover:not(:disabled){background:#ffffff44;transform:translate(-50%,-50%);box-shadow:none}
 .node,.node:active{box-shadow:none!important;border:0!important;background:transparent}
 .pad button{border-radius:10px;box-shadow:0 3px 0 var(--ink)}
+
+/* スマホ：上のバーを 小さく して、選択肢が スクロールしないで 見えるように */
+@media (max-width:600px){.game{padding:6px 6px 24px}.hud{gap:4px 6px;padding:5px 8px;font-size:12px;margin-bottom:6px;border-width:3px;box-shadow:3px 3px 0 var(--ink)}.hud .area{font-size:13px;padding:0 8px}.hud button{min-height:30px;padding:0 8px;font-size:12px;border-width:3px;box-shadow:0 2px 0 var(--ink)}#cardCount{display:none}.screen{margin:4px 0!important;border-width:4px;box-shadow:5px 5px 0 var(--ink)}.win{margin:10px 0 0;padding:10px 10px 12px;min-height:0;border-width:4px;box-shadow:5px 5px 0 var(--ink)}#msg{margin-bottom:8px;min-height:0}.choices{gap:7px}.choices button{min-height:40px;padding-top:4px;padding-bottom:4px}}
 </style>
 </head>
 <body>
@@ -180,9 +185,10 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:0 2px 0 var(--
   <button id="bTitle" type="button">タイトル</button>
   <button id="bMap" type="button">マップ</button>
   <button id="bZukan" type="button">ずかん</button>
-  <button id="bSnd" type="button">音 ON</button>
+  <button id="bSet" type="button" aria-expanded="false" aria-controls="setBox">⚙ 設定</button>
+  <span id="setBox" class="setbox" hidden><button id="bSnd" type="button">音 ON</button>
   <button id="bTts" type="button">読み上げ ON</button>
-  <button id="bTime" type="button">時間 ON</button>
+  <button id="bTime" type="button">時間 ON</button></span>
  </header>
  <div class="screen" id="screen"><canvas id="cv" width="1280" height="720"></canvas><div id="ov"></div></div>
  <section class="win" aria-live="polite"><div id="msg">よみこみ中…</div><div id="acts"></div></section>

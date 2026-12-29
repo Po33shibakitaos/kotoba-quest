@@ -1160,9 +1160,9 @@ async function reorderOnce(q, toks) {
   msgEl.innerHTML = 'ボスが じゅもんを ばらばらにした！<span class="tr">正しい じゅんばんに ならべよう</span>';
   await new Promise(res => {
     const draw = () => {
-      acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ</span><span class="built">${built.map(x => esc(x.t)).join(' ') || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko" data-k="${k}">${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">訳を見る</button></div>`;
-      acts.querySelectorAll('.tile').forEach(b => b.onclick = () => { sfx('sel'); built.push(pool.splice(+b.dataset.k, 1)[0]); if (!pool.length) return res(); draw(); });
-      $('undo').onclick = () => { pool.push(built.pop()); draw(); };
+      acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ</span><span class="built">${built.map(x => esc(x.t)).join(' ') || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">訳を見る</button></div>`;
+      acts.querySelectorAll('.tile').forEach(b => b.onclick = () => { sfx('sel'); const x = pool[+b.dataset.k]; if (x.used) return; x.used = true; built.push(x); if (pool.every(p => p.used)) return res(); draw(); });
+      $('undo').onclick = () => { const x = built.pop(); if (x) x.used = false; draw(); };
       $('hintT').onclick = () => { msgEl.innerHTML = `<span class="tr">${esc(q.t || '')}</span>`; };
     };
     draw();
@@ -1782,13 +1782,13 @@ async function dungeon(di) {
       let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k) && toks.length > 1) pool.reverse();
       const built = [];
       const draw = () => {
-        acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ（${F.i + 1}かいの石版の文）</span><span class="built">${built.map(x => esc(x.t)).join(sep) || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko" data-k="${k}">${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">石版の訳を見る</button></div>`;
+        acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ（${F.i + 1}かいの石版の文）</span><span class="built">${built.map(x => esc(x.t)).join(sep) || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">石版の訳を見る</button></div>`;
       };
       draw();
       await new Promise(res => {
         const bind = () => {
-          acts.querySelectorAll('.tile').forEach(b => b.onclick = () => { sfx('sel'); built.push(pool.splice(+b.dataset.k, 1)[0]); if (!pool.length) return res(); draw(); bind(); });
-          $('undo').onclick = () => { pool.push(built.pop()); draw(); bind(); };
+          acts.querySelectorAll('.tile').forEach(b => b.onclick = () => { sfx('sel'); const x = pool[+b.dataset.k]; if (x.used) return; x.used = true; built.push(x); if (pool.every(p => p.used)) return res(); draw(); bind(); });
+          $('undo').onclick = () => { const x = built.pop(); if (x) x.used = false; draw(); bind(); };
           $('hintT').onclick = () => { msgEl.innerHTML = `<span class="tr">${esc(st.floors[F.i].ja)}</span>`; };
         };
         bind();
@@ -1996,6 +1996,7 @@ function openZukan() {
 $('zClose').onclick = () => { $('zukan').hidden = true; };
 addEventListener('keydown', e => { if (e.key === 'Escape') $('zukan').hidden = true; });
 $('bZukan').onclick = () => { sfx('sel'); openZukan(); };
+{ const box = $('setBox'), bt = $('bSet'), set = open => { box.hidden = !open; bt.setAttribute('aria-expanded', open); bt.textContent = open ? '⚙ 設定を とじる' : '⚙ 設定'; try { localStorage.setItem('wq_setopen', open ? '1' : ''); } catch (_) {} }; set(localStorage.getItem('wq_setopen') === '1'); bt.onclick = () => { sfx('sel'); set(box.hidden); }; }
 $('bTitle').onclick = () => { if (scene === 'battle' || scene === 'dungeon') return; sfx('sel'); held = null; walkQueue = []; townPos = null; title(); };
 $('bMap').onclick = () => { sfx('sel'); if (scene !== 'battle' && scene !== 'dungeon') goMap(); };
 $('bSnd').onclick = () => { me.muted = !me.muted; audio(); if (master) master.gain.value = me.muted ? 0 : .5; store(); hud(); };
