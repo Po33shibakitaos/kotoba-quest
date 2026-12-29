@@ -454,38 +454,48 @@ function drawMap(t) {
   drawChests(t); drawNpcs(t);
   // 主人公（半分の大きさ）
   const hs = SPR.hero && SPR.hero[0];
-  if (hs) { const w = hs.width / 2, h = hs.height / 2, x = pos.x * TS + 8 + pos.px, y = MY + pos.y * TS + 15 + pos.py; cx.fillStyle = '#00000044'; cx.fillRect(Math.round(x - 5), Math.round(y), 10, 2); const hy = Math.round(y - h + (pos.moving && (t / 120 | 0) % 2 ? -1 : 0)); cx.drawImage(hs, Math.round(x - w / 2), hy, w, h); drawAcc(x, hy + 2, 1); }
+  if (hs) { const w = hs.width / 2, h = hs.height / 2, x = pos.x * TS + 8 + pos.px, y = MY + pos.y * TS + 15 + pos.py, wk = pos.t0 ? (performance.now() - pos.t0) / 150 * Math.PI : 0; cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, 5.5, 1.8, 0, 0, 7); cx.fill(); const hy = y - h - Math.abs(Math.sin(wk)) * 2; cx.save(); cx.translate(x, hy + h); cx.rotate(Math.sin(wk) * .06); cx.drawImage(hs, -w / 2, -h, w, h); cx.restore(); drawAcc(x, hy + 2, 1); }
 }
 requestAnimationFrame(frame);
 
 // ---------- ダンジョンの部屋 ----------
 const DBG = (() => {
-  const c = mk(W, H), x = c.getContext('2d'), R = rng(77);
-  x.fillStyle = '#1e1a2e'; x.fillRect(0, 0, W, H);
-  for (let y = 0; y < 128; y += 8) for (let xx = (y / 8 % 2) * 8 - 8; xx < W; xx += 16) { x.fillStyle = R() > .5 ? '#3b3452' : '#352e4a'; x.fillRect(xx + 1, y + 1, 14, 6); x.fillStyle = '#4a4266'; x.fillRect(xx + 1, y + 1, 14, 1); }
-  for (let i = 0; i < 18; i++) { x.fillStyle = '#2b5a3a'; x.fillRect(R() * W | 0, R() * 120 | 0, 2 + R() * 3 | 0, 1); }
-  for (let y = 128; y < H; y += 8) for (let xx = 0; xx < W; xx += 16) { x.fillStyle = ((xx >> 4) + (y >> 3)) & 1 ? '#4a4458' : '#423c50'; x.fillRect(xx, y, 16, 8); x.fillStyle = '#2a2638'; x.fillRect(xx, y, 16, 1); x.fillRect(xx, y, 1, 8); }
-  x.fillStyle = '#6d6383'; x.fillRect(0, 128, W, 2);
-  for (const tx of [40, 280]) { x.fillStyle = '#5a4030'; x.fillRect(tx - 1, 64, 3, 14); x.fillStyle = '#2a2234'; x.fillRect(tx - 3, 62, 7, 3); }
+  const [c, x] = mkHi(W, H), R = rng(77);
+  x.fillStyle = '#3b3156'; x.fillRect(0, 0, W, 128);
+  for (let y = 0; y < 128; y += 14) for (let xx = (y / 14 % 2) * 14 - 14; xx < W; xx += 28) { x.beginPath(); x.roundRect(xx + 1, y + 1, 26, 12, 3); x.fillStyle = R() > .5 ? '#54487a' : '#4d4272'; x.fill(); x.lineWidth = .7; x.strokeStyle = INK; x.stroke(); x.fillStyle = '#ffffff18'; x.fillRect(xx + 4, y + 3, 12, 1.2); }
+  for (let i = 0; i < 10; i++) { x.fillStyle = '#5fa86a'; const vx = R() * W, vy = R() * 110; x.beginPath(); x.ellipse(vx, vy, 3, 1.4, 0, 0, 7); x.fill(); }
+  for (let y = 128; y < H; y += 13) for (let xx = 0; xx < W; xx += 24) { x.fillStyle = ((xx / 24 + (y - 128) / 13) & 1) ? '#6d6383' : '#7b7192'; x.fillRect(xx, y, 24, 13); }
+  x.fillStyle = INK; x.fillRect(0, 127.4, W, LW);
+  for (const tx of [40, 280]) { toonShape(x, rrP(tx - 2, 62, 4, 16, 1.5), '#a0612b', 1); toonShape(x, rrP(tx - 5, 60, 10, 4, 2), '#5a4d78', 1); }
   return c;
 })();
 const dprop = { door: null, open: 0, chest: null, tablet: false };
 function drawDungeon(t) {
   cx.drawImage(DBG, 0, 0);
-  for (const tx of [40, 280]) { const f = (t / 120 | 0) % 3; cx.fillStyle = '#ff7a2a'; cx.fillRect(tx - 2, 56 - f, 5, 6 + f); cx.fillStyle = '#ffd23f'; cx.fillRect(tx - 1, 58 - f, 3, 4 + f); cx.fillStyle = '#ff7a2a22'; for (let r = 18; r > 4; r -= 5) { cx.fillRect(tx - r, 60 - r, r * 2, r * 2); } }
-  if (dprop.door) { const dx = 160 - 20, dy = 72;
-    cx.fillStyle = '#2a2234'; cx.fillRect(dx - 4, dy - 4, 48, 60); cx.fillStyle = '#6d6383'; cx.fillRect(dx - 4, dy - 4, 48, 3);
-    cx.fillStyle = '#0b0814'; cx.fillRect(dx, dy, 40, 56);
-    const w = Math.round(20 * (1 - dprop.open));
-    for (const side of [0, 1]) { const x0 = side ? dx + 40 - w : dx; cx.fillStyle = '#7a4a2a'; cx.fillRect(x0, dy, w, 56); cx.fillStyle = '#5a341c'; for (let i = 0; i < w; i += 5) cx.fillRect(x0 + i, dy, 1, 56); cx.fillStyle = '#9aa0b0'; if (w > 2) { cx.fillRect(x0, dy + 10, w, 2); cx.fillRect(x0, dy + 42, w, 2); } }
-    if (dprop.open < 1) { cx.fillStyle = '#ffd23f'; cx.fillRect(dx + 17, dy + 26, 2, 3); cx.fillRect(dx + 21, dy + 26, 2, 3); }
-    if (dprop.open > .5) { cx.fillStyle = '#ffd23f22'; cx.fillRect(dx, dy, 40, 56); }
+  for (const tx of [40, 280]) {
+    const f = 1 + Math.sin(t / 90 + tx) * .12, g = cx.createRadialGradient(tx, 54, 2, tx, 54, 26); g.addColorStop(0, '#ffb34766'); g.addColorStop(1, '#ffb34700'); cx.fillStyle = g; cx.fillRect(tx - 26, 28, 52, 52);
+    toonShape(cx, P(x => { x.moveTo(tx, 59); x.quadraticCurveTo(tx - 6, 57, tx - 4, 52); x.quadraticCurveTo(tx - 2, 48, tx, 59 - 13 * f); x.quadraticCurveTo(tx + 2, 48, tx + 4, 52); x.quadraticCurveTo(tx + 6, 57, tx, 59); }), '#ff7a2a', 0, .8);
+    cx.fillStyle = '#ffe066'; cx.beginPath(); cx.ellipse(tx, 55.5, 2, 3.2 * f, 0, 0, 7); cx.fill();
   }
-  if (dprop.tablet) { const bx = 236, by = GY; cx.fillStyle = '#2a2638'; cx.fillRect(bx - 15, by - 40, 30, 40); cx.fillStyle = '#8a86a0'; cx.fillRect(bx - 14, by - 39, 28, 38); cx.fillStyle = '#b6b2c8'; cx.fillRect(bx - 14, by - 39, 28, 2); cx.fillStyle = '#5a5672'; for (let i = 0; i < 6; i++) cx.fillRect(bx - 10, by - 33 + i * 5, 14 + (i * 7 % 6), 1); }
+  if (dprop.door) { const dx = 140, dy = 72, w = 20 * (1 - dprop.open);
+    toonShape(cx, P(x => { x.moveTo(dx - 5, dy + 58); x.lineTo(dx - 5, dy + 14); x.quadraticCurveTo(dx + 20, dy - 14, dx + 45, dy + 14); x.lineTo(dx + 45, dy + 58); x.closePath(); }), '#8a7bb0', 1.8);
+    cx.fillStyle = '#1a1230'; cx.beginPath(); cx.moveTo(dx, dy + 58); cx.lineTo(dx, dy + 16); cx.quadraticCurveTo(dx + 20, dy - 6, dx + 40, dy + 16); cx.lineTo(dx + 40, dy + 58); cx.closePath(); cx.fill();
+    if (dprop.open > .5) { cx.fillStyle = '#ffe06633'; cx.fill(); }
+    cx.save(); cx.clip();
+    for (const side of [0, 1]) if (w > .5) { const x0 = side ? dx + 40 - w : dx; cx.beginPath(); cx.rect(x0, dy - 10, w, 68); cx.fillStyle = '#b5713a'; cx.fill(); cx.lineWidth = LW; cx.strokeStyle = INK; cx.stroke(); cx.fillStyle = '#8a5228'; for (let i = 5; i < w; i += 6) cx.fillRect(x0 + i, dy - 10, .8, 68); cx.fillStyle = '#c9c4d8'; cx.fillRect(x0, dy + 22, w, 2.5); cx.fillRect(x0, dy + 46, w, 2.5); }
+    cx.restore();
+    if (dprop.open < 1) { toonShape(cx, circleP(dx + 17, dy + 34, 1.8), '#ffd23f', .4, .7); toonShape(cx, circleP(dx + 23, dy + 34, 1.8), '#ffd23f', .4, .7); }
+  }
+  if (dprop.tablet) { const bx = 236, by = GY;
+    toonShape(cx, P(x => { x.moveTo(bx - 15, by); x.lineTo(bx - 15, by - 32); x.quadraticCurveTo(bx, by - 46, bx + 15, by - 32); x.lineTo(bx + 15, by); x.closePath(); }), '#b3a6d6', 1.8);
+    cx.strokeStyle = '#6d5e94'; cx.lineWidth = 1; cx.lineCap = 'round'; for (let i = 0; i < 5; i++) { cx.beginPath(); cx.moveTo(bx - 9, by - 30 + i * 6); cx.lineTo(bx - 9 + 14 + (i * 7 % 6), by - 30 + i * 6); cx.stroke(); } cx.lineCap = 'butt'; }
   if (dprop.chest) { const bx = 236, by = GY, op = dprop.chest === 'open', mim = dprop.chest === 'mimic';
-    cx.fillStyle = '#2a1a10'; cx.fillRect(bx - 13, by - 18, 26, 18); cx.fillStyle = '#9a5a2a'; cx.fillRect(bx - 12, by - 17, 24, 16); cx.fillStyle = '#ffd23f'; cx.fillRect(bx - 12, by - 11, 24, 2); cx.fillRect(bx - 1, by - 12, 3, 4);
-    if (op) { cx.fillStyle = '#ffe9a0'; cx.fillRect(bx - 10, by - 22, 20, 4); cx.fillStyle = '#9a5a2a'; cx.fillRect(bx - 12, by - 28, 24, 6); }
-    if (mim) { cx.fillStyle = '#2a1a10'; cx.fillRect(bx - 12, by - 26, 24, 8); cx.fillStyle = '#fff'; for (let i = 0; i < 5; i++) cx.fillRect(bx - 10 + i * 5, by - 20, 2, 2); cx.fillStyle = '#ff3355'; cx.fillRect(bx - 6, by - 24, 3, 2); cx.fillRect(bx + 4, by - 24, 3, 2); }
+    if (op) { const g = cx.createRadialGradient(bx, by - 20, 2, bx, by - 20, 22); g.addColorStop(0, '#ffe066aa'); g.addColorStop(1, '#ffe06600'); cx.fillStyle = g; cx.fillRect(bx - 24, by - 44, 48, 40); }
+    toonShape(cx, rrP(bx - 13, by - 17, 26, 17, 3), '#c97f3c', 1.6);
+    if (op) toonShape(cx, rrP(bx - 13, by - 30, 26, 8, 4), '#c97f3c', 1);
+    else if (mim) { toonShape(cx, rrP(bx - 13, by - 28, 26, 11, 5), '#c97f3c', 1); cx.fillStyle = '#7a1f45'; cx.fillRect(bx - 11, by - 19, 22, 3); cx.fillStyle = '#fff'; for (let i = 0; i < 5; i++) { cx.beginPath(); cx.moveTo(bx - 10 + i * 4.5, by - 19); cx.lineTo(bx - 8 + i * 4.5, by - 16); cx.lineTo(bx - 6 + i * 4.5, by - 19); cx.fill(); } toonShape(cx, circleP(bx - 5, by - 23, 1.6), '#ff3355', .3, .6); toonShape(cx, circleP(bx + 5, by - 23, 1.6), '#ff3355', .3, .6); }
+    else toonShape(cx, rrP(bx - 13, by - 22, 26, 7, 3), '#d98f4a', .8);
+    cx.fillStyle = '#ffd23f'; cx.fillRect(bx - 12.4, by - 11, 24.8, 2); toonShape(cx, rrP(bx - 2, by - 13, 4, 5, 1), '#ffd23f', .3, .7);
   }
 }
 
@@ -1317,16 +1327,16 @@ cv.addEventListener('touchend', e => {
 }, { passive: false });
 let swipeT = 0, padTimer = null;
 function padHold(b) {
-  const go = () => { if (scene !== 'map' || walking) return; const [dx, dy] = b.dataset.d.split(',').map(Number); walkPath([[pos.x + dx, pos.y + dy]]); };
-  b.onpointerdown = e => { e.preventDefault(); go(); clearInterval(padTimer); padTimer = setInterval(go, 170); };
-  b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearInterval(padTimer);
+  const d = b.dataset.d.split(',').map(Number);
+  b.onpointerdown = e => { e.preventDefault(); if (scene !== 'map') return; walkQueue = []; holdStart(d); };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = () => holdEnd(d);
   b.onclick = null;
 }
 
 let walking = false, walkQueue = [];
 function stepTo(nx, ny) {
-  const dx = nx - pos.x, dy = ny - pos.y; pos.moving = true;
-  return anim(130, p => { pos.px = dx * TS * p; pos.py = dy * TS * p; }).then(() => { pos.x = nx; pos.y = ny; pos.px = pos.py = 0; pos.moving = false; me.pos = { a: area, x: nx, y: ny }; if (tutWait && --tutWait.n <= 0) { const r = tutWait.r; tutWait = null; r(); } });
+  const dx = nx - pos.x, dy = ny - pos.y; pos.moving = true; pos.t0 = pos.t0 || performance.now();
+  return anim(150, p => { pos.px = dx * TS * p; pos.py = dy * TS * p; }).then(() => { pos.x = nx; pos.y = ny; pos.px = pos.py = 0; pos.moving = false; setTimeout(() => { if (!pos.moving) pos.t0 = 0; }, 40); me.pos = { a: area, x: nx, y: ny }; if (tutWait && --tutWait.n <= 0) { const r = tutWait.r; tutWait = null; r(); } });
 }
 // 1マス進む。止まったら（入り口・まもの など）false
 async function moveBy(dx, dy) {
@@ -1384,10 +1394,17 @@ function pathTo(tx, ty) {
   const path = []; let c = [tx, ty]; while (c && !(c[0] === pos.x && c[1] === pos.y)) { path.unshift(c); c = prev.get(k(c[0], c[1])); }
   return path;
 }
+let held = null; // 押しっぱなしの 方向（キー・十字ボタン）
+function holdStart(d) { held = d; if (!walking && scene === 'map') walkPath([]); }
+function holdEnd(d) { if (!d || (held && held[0] === d[0] && held[1] === d[1])) held = null; }
 async function walkPath(path) {
   if (walking) { walkQueue = path; return; }
   walking = true; walkQueue = path;
-  while (walkQueue.length && scene === 'map') { const [nx, ny] = walkQueue.shift(); const ok = await moveBy(nx - pos.x, ny - pos.y); if (!ok) break; }
+  while (scene === 'map') {
+    let next = walkQueue.shift();
+    if (!next) { if (!held) break; next = [pos.x + held[0], pos.y + held[1]]; }
+    const ok = await moveBy(next[0] - pos.x, next[1] - pos.y); if (!ok) { held = null; break; }
+  }
   walking = false; walkQueue = [];
 }
 cv.addEventListener('click', e => {
@@ -1399,10 +1416,13 @@ cv.addEventListener('click', e => {
   const p = pathTo(tx, ty); if (p && p.length) { sfx('sel'); walkPath(p); }
 });
 addEventListener('keydown', e => {
-  if (scene !== 'map' || !$('zukan').hidden || walking || e.target.closest?.('input,textarea')) return;
-  const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }[e.key];
-  if (!d) return; e.preventDefault(); walkPath([[pos.x + d[0], pos.y + d[1]]]);
+  if (scene !== 'map' || !$('zukan').hidden || e.target.closest?.('input,textarea')) return;
+  const d = KEYDIR[e.key];
+  if (!d) return; e.preventDefault(); if (e.repeat) return; walkQueue = []; holdStart(d);
 });
+const KEYDIR = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] };
+addEventListener('keyup', e => { const d = KEYDIR[e.key]; if (d) holdEnd(d); });
+addEventListener('blur', () => holdEnd());
 // マップ画面。引数なし＝前にいた場所、focus＝そのステージの入り口、walk='go'＝そこまで歩いてステージへ
 async function goMap(focus, walk = false) {
   scene = 'map'; foe.vis = false; parts.length = 0; amb.length = 0; clearOv(); bgm('map'); fx = {};
@@ -1806,35 +1826,44 @@ async function dDefeat(di) {
 // おつかいメモ(日本語)どおりに、店の人の質問に合うフレーズを選んで注文する
 const YT = window.WQ_YATAI;
 const ystate = { owner: null, bounce: 0, steam: [], food: null };
+// ---------- カートゥーン風：屋台 ----------
 const YBG = (() => {
-  const c = mk(W, H), x = c.getContext('2d'), R = rng(31);
-  const g = x.createLinearGradient(0, 0, 0, 120); g.addColorStop(0, '#120e2e'); g.addColorStop(1, '#3a2456'); x.fillStyle = g; x.fillRect(0, 0, W, H);
-  for (let i = 0; i < 30; i++) { x.fillStyle = R() > .6 ? '#fff' : '#9aa0ff'; x.fillRect(R() * W | 0, R() * 50 | 0, 1, 1); }
-  let bx = -6; while (bx < W) { const bw = 26 + R() * 30 | 0, bh = 40 + R() * 50 | 0; x.fillStyle = '#1f1838'; x.fillRect(bx, 128 - bh, bw, bh); for (let wy = 128 - bh + 6; wy < 120; wy += 9) for (let wx = bx + 4; wx < bx + bw - 5; wx += 8) if (R() > .45) { x.fillStyle = R() > .5 ? '#ffd27a' : '#ff9e5a'; x.fillRect(wx, wy, 3, 4); } bx += bw + 2; }
-  x.fillStyle = '#2b2440'; x.fillRect(0, 128, W, H - 128); x.fillStyle = '#3a3152'; for (let yy = 132; yy < H; yy += 7) for (let xx = (yy % 14) ? 0 : 6; xx < W; xx += 12) x.fillRect(xx, yy, 9, 1);
-  x.strokeStyle = '#000'; x.beginPath(); x.moveTo(0, 14); x.quadraticCurveTo(160, 34, W, 14); x.stroke();
+  const [c, x] = mkHi(W, H), R = rng(31);
+  x.fillStyle = '#2a2456'; x.fillRect(0, 0, W, 128);
+  x.fillStyle = '#322b66'; for (let yy = 0; yy < 128; yy += 20) for (let xx = (yy / 20 & 1) * 20; xx < W; xx += 40) x.fillRect(xx, yy, 20, 20);
+  x.fillStyle = '#ffffff16'; for (let yy = 2; yy < 128; yy += 4) for (let xx = 2; xx < W; xx += 4) { x.beginPath(); x.arc(xx, yy, .5, 0, 7); x.fill(); }
+  for (let i = 0; i < 22; i++) { x.fillStyle = '#ffffffcc'; x.beginPath(); x.arc(R() * W, R() * 50, R() * .7 + .4, 0, 7); x.fill(); }
+  toonShape(x, circleP(40, 22, 9), '#fff6c4'); x.fillStyle = '#2a2456'; x.beginPath(); x.arc(45, 18, 8, 0, 7); x.fill();
+  let bx = -6; while (bx < W) { const bw = 26 + R() * 30 | 0, bh = 40 + R() * 50 | 0; toonShape(x, rrP(bx, 128 - bh, bw, bh + 4, 3), R() > .5 ? '#463d7e' : '#3e366f', 1.2); for (let wy = 128 - bh + 6; wy < 118; wy += 10) for (let wx = bx + 5; wx < bx + bw - 6; wx += 9) if (R() > .45) { x.beginPath(); x.roundRect(wx, wy, 5, 5, 1.2); x.fillStyle = R() > .3 ? '#ffd27a' : '#ff9e7a'; x.fill(); } bx += bw + 2; }
+  for (let y = 128; y < H; y += 13) for (let xx = 0; xx < W; xx += 24) { x.fillStyle = ((xx / 24 + (y - 128) / 13) & 1) ? '#5a4f7e' : '#665a8c'; x.fillRect(xx, y, 24, 13); }
+  x.fillStyle = INK; x.fillRect(0, 127.4, W, LW);
+  x.strokeStyle = INK; x.lineWidth = .8; x.beginPath(); x.moveTo(0, 14); x.quadraticCurveTo(160, 34, W, 14); x.stroke();
   return c;
 })();
 function drawYatai(t) {
   cx.drawImage(YBG, 0, 0);
-  for (let i = 0; i < 9; i++) { const lx = 10 + i * 38, ly = 14 + Math.round(Math.sin(i / 8 * Math.PI) * 18); const on = (t / 500 + i) % 6 > .4; cx.fillStyle = on ? '#ff4d5e' : '#c23a4a'; cx.fillRect(lx - 3, ly, 7, 8); cx.fillStyle = '#ffd23f'; cx.fillRect(lx - 3, ly, 7, 1); cx.fillRect(lx - 3, ly + 7, 7, 1); if (on) { cx.fillStyle = '#ff4d5e22'; cx.fillRect(lx - 8, ly - 4, 17, 17); } }
-  // 屋根と柱
-  cx.fillStyle = '#4a2a1a'; cx.fillRect(168, 50, 4, 80); cx.fillRect(298, 50, 4, 80);
-  for (let i = 0; i < 9; i++) { cx.fillStyle = i % 2 ? '#fff4e0' : '#e8433f'; cx.fillRect(160 + i * 16, 40, 16, 14); cx.fillStyle = i % 2 ? '#e8d8c0' : '#b8302c'; cx.fillRect(160 + i * 16, 54, 16, 3); }
-  cx.fillStyle = '#2a1a10'; cx.fillRect(160, 38, 144, 2);
-  cx.fillStyle = '#fff4e0'; cx.fillRect(200, 24, 64, 16); cx.fillStyle = '#2a1a10'; cx.fillRect(200, 24, 64, 1); cx.fillRect(200, 39, 64, 1);
-  cx.fillStyle = '#c0282c'; cx.font = (YT.signFont || '13px "Do Hyeon", sans-serif'); cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(YT.sign, 232, 33);
-  // 店の人（カウンターのうしろ）
-  const o = SPR[YT.owner]; if (o) { const b = Math.round(Math.sin(t / 300) > 0 ? 0 : -1) - ystate.bounce; cx.drawImage(o[0], Math.round(236 - o[0].width / 2), Math.round(126 - o[0].height * .78 + b)); }
+  for (let i = 0; i < 9; i++) { const lx = 10 + i * 38, ly = 14 + Math.sin(i / 8 * Math.PI) * 18 + 4, on = (t / 500 + i) % 6 > .4;
+    if (on) { const g = cx.createRadialGradient(lx, ly + 4, 1, lx, ly + 4, 12); g.addColorStop(0, '#ff6b6b55'); g.addColorStop(1, '#ff6b6b00'); cx.fillStyle = g; cx.fillRect(lx - 12, ly - 8, 24, 24); }
+    toonShape(cx, P(x => x.ellipse(lx, ly + 4, 4, 5, 0, 0, 7)), on ? '#ff4d5e' : '#c23a4a', .6, .8); cx.fillStyle = '#ffd23f'; cx.fillRect(lx - 2.5, ly - 1.4, 5, 1.4); cx.fillRect(lx - 2.5, ly + 8.2, 5, 1.4); }
+  toonShape(cx, rrP(167, 50, 5, 82, 1.5), '#8a5228', 1); toonShape(cx, rrP(297, 50, 5, 82, 1.5), '#8a5228', 1);
+  // しまもようの 屋根（ふちは まるく）
+  cx.save(); cx.translate(1.6, 1.6); cx.beginPath(); cx.roundRect(158, 38, 148, 16, 3); for (let i = 0; i < 9; i++) cx.arc(166 + i * 16, 54, 8, 0, Math.PI); cx.fillStyle = INK; cx.fill(); cx.restore();
+  for (let i = 0; i < 9; i++) { cx.beginPath(); cx.moveTo(158 + i * 16 + (i ? 0 : 3), 38); cx.lineTo(174 + i * 16, 38); cx.lineTo(174 + i * 16, 54); cx.arc(166 + i * 16, 54, 8, 0, Math.PI); cx.closePath(); cx.fillStyle = i % 2 ? '#fff4e0' : '#e8433f'; cx.fill(); }
+  cx.beginPath(); cx.moveTo(158, 54); cx.lineTo(158, 41); cx.quadraticCurveTo(158, 38, 161, 38); cx.lineTo(303, 38); cx.quadraticCurveTo(306, 38, 306, 41); cx.lineTo(306, 54); for (let i = 8; i >= 0; i--) cx.arc(166 + i * 16, 54, 8, 0, Math.PI, false); cx.lineWidth = LW; cx.strokeStyle = INK; cx.stroke();
+  toonShape(cx, rrP(198, 20, 68, 19, 4), '#fff4e0', 1.4);
+  cx.fillStyle = '#c0282c'; cx.font = (YT.signFont || '13px "Do Hyeon", sans-serif'); cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(YT.sign, 232, 30);
+  const o = SPR[YT.owner]; if (o) { const b = Math.sin(t / 300) * .8 - ystate.bounce; cx.drawImage(o[0], 236 - o[0].width / 2, 126 - o[0].height * .78 + b); }
 }
 function drawCounter(t) {
-  cx.fillStyle = '#6a3a1e'; cx.fillRect(160, 118, 144, 32); cx.fillStyle = '#8a5230'; cx.fillRect(160, 114, 144, 6); cx.fillStyle = '#a8683c'; cx.fillRect(160, 114, 144, 1);
-  cx.fillStyle = '#4a2814'; for (let i = 166; i < 300; i += 12) cx.fillRect(i, 122, 1, 26);
-  // 鍋と湯気
-  cx.fillStyle = '#3a3a48'; cx.fillRect(250, 104, 36, 11); cx.fillStyle = '#ff5a2a'; cx.fillRect(252, 104, 32, 3); cx.fillStyle = '#ffe9c0'; for (let i = 0; i < 5; i++) cx.fillRect(254 + i * 6, 104 + (i % 2), 4, 2);
+  toonShape(cx, rrP(160, 118, 144, 34, 2), '#a8683c', 1.6);
+  toonShape(cx, rrP(156, 112, 152, 8, 3), '#c97f3c', 1);
+  cx.fillStyle = '#8a5228'; for (let i = 172; i < 300; i += 14) cx.fillRect(i, 123, .9, 26);
+  // 鍋と 湯気
+  toonShape(cx, P(x => { x.moveTo(250, 103); x.lineTo(286, 103); x.quadraticCurveTo(286, 113, 278, 113); x.lineTo(258, 113); x.quadraticCurveTo(250, 113, 250, 103); x.closePath(); }), '#4f4a66', 1);
+  cx.fillStyle = '#ff6a3a'; cx.beginPath(); cx.ellipse(268, 103.5, 17, 2.2, 0, 0, 7); cx.fill(); cx.fillStyle = '#ffe9c0'; for (let i = 0; i < 5; i++) { cx.beginPath(); cx.ellipse(256 + i * 6, 103 + (i % 2) * .6, 2, 1, 0, 0, 7); cx.fill(); }
   if (Math.random() < .2) ystate.steam.push({ x: 254 + Math.random() * 28, y: 100, l: 40 });
-  cx.fillStyle = '#ffffff55'; for (let i = ystate.steam.length - 1; i >= 0; i--) { const p = ystate.steam[i]; p.y -= .4; p.x += Math.sin((p.l + i) / 6) * .3; cx.fillRect(p.x | 0, p.y | 0, 2, 2); if (--p.l <= 0) ystate.steam.splice(i, 1); }
-  if (ystate.food) { cx.fillStyle = '#fff'; cx.fillRect(184, 106, 30, 8); cx.fillStyle = '#ddd'; cx.fillRect(184, 113, 30, 1); cx.fillStyle = '#ff5a2a'; for (let i = 0; i < ystate.food; i++) cx.fillRect(188 + i * 8, 104, 5, 4); }
+  cx.fillStyle = '#ffffff55'; for (let i = ystate.steam.length - 1; i >= 0; i--) { const p = ystate.steam[i]; p.y -= .4; p.x += Math.sin((p.l + i) / 6) * .3; cx.beginPath(); cx.arc(p.x, p.y, 1.6 + (40 - p.l) / 20, 0, 7); cx.fill(); if (--p.l <= 0) ystate.steam.splice(i, 1); }
+  if (ystate.food) { toonShape(cx, P(x => x.ellipse(199, 110, 16, 3.5, 0, 0, 7)), '#fff', .8, .9); for (let i = 0; i < ystate.food; i++) toonShape(cx, P(x => x.ellipse(190 + i * 8, 107, 3, 2.2, 0, 0, 7)), '#ff7a45', .3, .6); }
 }
 function numKo(n) {
   const d = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
@@ -2022,17 +2051,18 @@ const FURN = [
 ];
 const fName = f => f.n[D.lang] || f.n.en;
 const ROOMBG = (() => {
-  const c = mk(W, H), x = c.getContext('2d');
-  x.fillStyle = '#f3dcb0'; x.fillRect(0, 0, W, 136);
-  for (let i = 0; i < W; i += 16) { x.fillStyle = '#ead0a0'; x.fillRect(i, 0, 8, 136); }
-  x.fillStyle = '#c9a26b'; x.fillRect(0, 128, W, 8); x.fillStyle = '#a57d4c'; x.fillRect(0, 134, W, 2);
-  for (let y = 136; y < H; y += 8) for (let i = (y / 8 % 2) * 12 - 12; i < W; i += 24) { x.fillStyle = '#b07a46'; x.fillRect(i, y, 24, 8); x.fillStyle = '#9a6838'; x.fillRect(i, y, 24, 1); x.fillRect(i, y, 1, 8); }
-  x.fillStyle = '#8a5a30'; x.fillRect(0, 0, W, 3);
+  const [c, x] = mkHi(W, H);
+  x.fillStyle = '#ffeccc'; x.fillRect(0, 0, W, 136);
+  x.fillStyle = '#ffe0b3'; for (let i = 0; i < W; i += 20) x.fillRect(i, 0, 10, 136);
+  x.fillStyle = '#ffffff55'; for (let yy = 6; yy < 128; yy += 10) for (let xx = (yy / 10 & 1) * 10 + 5; xx < W; xx += 20) { x.beginPath(); x.arc(xx, yy, .9, 0, 7); x.fill(); }
+  x.fillStyle = '#d9a86a'; x.fillRect(0, 128, W, 8); x.fillStyle = INK; x.fillRect(0, 127.4, W, LW); x.fillRect(0, 135.4, W, LW);
+  for (let y = 136; y < H; y += 11) for (let i = ((y - 136) / 11 % 2) * 14 - 14; i < W; i += 28) { x.beginPath(); x.roundRect(i + .4, y + .4, 27.2, 10.2, 1.5); x.fillStyle = (i / 28 + y) & 1 ? '#c48a52' : '#b97f48'; x.fill(); x.lineWidth = .6; x.strokeStyle = '#7a4f2a'; x.stroke(); }
   return c;
 })();
 function drawFurn(f, t) {
-  const [X, Y, w, h] = f.r, R = (a, b, c, d, col) => { cx.fillStyle = col; cx.fillRect(X + a, Y + b, c, d); };
-  const O = '#3a2418';
+  // 家具は 角を まるく、ふち線は こい むらさき（カートゥーン風）
+  const [X, Y, w, h] = f.r, R = (a, b, c, d, col) => { cx.fillStyle = col; cx.beginPath(); cx.roundRect(X + a, Y + b, c, d, Math.min(2.2, c / 2.5, d / 2.5)); cx.fill(); };
+  const O = INK;
   if (f.id === 'rug') { R(4, 0, w - 8, h, O); R(0, 4, w, h - 8, O); R(5, 1, w - 10, h - 2, '#d0485a'); R(1, 5, w - 2, h - 10, '#d0485a'); R(10, 6, w - 20, h - 12, '#f4c95d'); R(16, 9, w - 32, 2, '#d0485a'); }
   if (f.id === 'window') { R(0, 0, w, h, O); R(2, 2, w - 4, h - 4, '#8fd0ff'); R(2, 2, w - 4, 10, '#b8e4ff'); R(w / 2 - 1, 2, 2, h - 4, O); R(2, h / 2 - 1, w - 4, 2, O); R(-4, -2, 8, h + 4, '#e8606e'); R(w - 4, -2, 8, h + 4, '#e8606e'); R(-6, -4, w + 12, 3, '#8a5a30'); const cl = (t / 80 | 0) % 60; R(6 + cl % 30, 6, 8, 2, '#fff'); }
   if (f.id === 'plant') { R(4, 20, 10, 14, O); R(5, 21, 8, 12, '#c8643c'); R(4, 20, 10, 2, '#e07a50'); R(8, 6, 2, 15, '#3f8f3a'); R(2, 4, 6, 6, '#4fb04a'); R(10, 0, 7, 7, '#4fb04a'); R(0, 12, 7, 5, '#3f9a3c'); R(11, 10, 6, 5, '#3f9a3c'); }
@@ -2050,8 +2080,8 @@ const roomHas = id => !!(me.room && me.room[id]);
 function drawRoom(t) {
   cx.drawImage(ROOMBG, 0, 0);
   FURN.filter(f => roomHas(f.id)).sort((a, b) => (a.id === 'rug' ? -1 : 0) - (b.id === 'rug' ? -1 : 0) || (a.r[1] + a.r[3]) - (b.r[1] + b.r[3])).forEach(f => drawFurn(f, t));
-  if (SPR.hero) { const s = SPR.hero[0], bx = 140 + Math.round(Math.sin(t / 900) * 12); cx.fillStyle = '#00000033'; cx.fillRect(bx - 10, 160, 20, 2); cx.drawImage(s, Math.round(bx - s.width / 2), 160 - s.height + ((t / 260 | 0) % 2 ? 0 : -1)); }
-  if (roomTag && roomTag.until > performance.now()) { const [X, Y, w] = roomTag.f.r; cx.font = '800 10px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; const tx = Math.min(W - 40, Math.max(40, X + w / 2)), ty = Math.max(10, Y - 8), tw = cx.measureText(roomTag.s).width + 10; cx.fillStyle = '#000'; cx.fillRect(tx - tw / 2, ty - 7, tw, 14); cx.fillStyle = '#fff'; cx.fillRect(tx - tw / 2 + 1, ty - 6, tw - 2, 12); cx.fillStyle = '#1a1426'; cx.fillText(roomTag.s, tx, ty + 1); }
+  if (SPR.hero) { const s = SPR.hero[0], bx = 140 + Math.round(Math.sin(t / 900) * 12); cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(bx, 160.5, 11, 2.2, 0, 0, 7); cx.fill(); cx.drawImage(s, bx - s.width / 2, 160 - s.height - Math.abs(Math.sin(t / 300)) * 1.5); }
+  if (roomTag && roomTag.until > performance.now()) { const [X, Y, w] = roomTag.f.r; cx.font = '800 10px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; const tx = Math.min(W - 40, Math.max(40, X + w / 2)), ty = Math.max(10, Y - 8), tw = cx.measureText(roomTag.s).width + 10; toonShape(cx, rrP(tx - tw / 2, ty - 7, tw, 14, 7), '#fff', 1.2, 1); cx.fillStyle = INK; cx.fillText(roomTag.s, tx, ty + 1); }
 }
 let roomTag = null;
 cv.addEventListener('click', e => {
