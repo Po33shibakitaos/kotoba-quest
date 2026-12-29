@@ -5,7 +5,17 @@ const D = window.WQ_DATA;
 const W = 320, H = 180, GY = 150; // 足もとの高さ
 const $ = id => document.getElementById(id);
 const cv = $('cv'), cx = cv.getContext('2d');
-cx.imageSmoothingEnabled = false;
+// 画面は 320×180 の 座標のまま、4倍の 細かさで 描く（キャラは ユーザーの 絵を そのまま 使う）
+const HI = 4;
+cx.setTransform(HI, 0, 0, HI, 0, 0); cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+// 4倍で 作った 画像は、width・height を 1倍の 大きさとして あつかう
+function hiWrap(c) { const w = (c.naturalWidth || c.width) / HI, h = (c.naturalHeight || c.height) / HI; Object.defineProperty(c, 'width', { value: w, configurable: true }); Object.defineProperty(c, 'height', { value: h, configurable: true }); c._hi = 1; return c; }
+function mkHi(w, h) { const c = mk(w * HI, h * HI), x = c.getContext('2d'); x.setTransform(HI, 0, 0, HI, 0, 0); hiWrap(c); return [c, x]; }
+{ const di = CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage = function (img, ...a) {
+    if (img && img._hi) { if (a.length === 2) return di.call(this, img, a[0], a[1], img.width, img.height); if (a.length === 8) return di.call(this, img, a[0] * HI, a[1] * HI, a[2] * HI, a[3] * HI, a[4], a[5], a[6], a[7]); }
+    const sm = this.imageSmoothingEnabled; this.imageSmoothingEnabled = false; di.call(this, img, ...a); this.imageSmoothingEnabled = sm; // ドットの 絵は くっきり
+  }; }
 const ov = $('ov'), msgEl = $('msg'), acts = $('acts');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,11 +57,11 @@ function sprite(rows, pal, white) {
   rows.forEach((r, y) => [...r].forEach((ch, i) => { const col = pal[ch]; if (col) { x.fillStyle = white ? '#fff' : col; x.fillRect(i, y, 1, 1); } }));
   return c;
 }
-// キャラはユーザーの絵から作ったドット絵（sprites/*.png、tools/pixelize.html で作る）
-const SPR_NAMES = ['hero', 'upa', 'mogura', 'tamarin', 'kumaki', 'megane', 'inu', 'karasu', 'tori', 'same', 'wani', 'kawauso', 'ninja', 'ebi', 'kani', 'kaika', 'saboten', 'shiro', 'ichi', 'ni', 'san', 'shi', 'budou', 'budou2', 'aiai'];
+// キャラはユーザーの絵を そのまま 使う（sprites/*.png は 4倍の 大きさ、tools/make-art.html で作る）
+const SPR_NAMES = ['hero', 'mogura', 'tamarin', 'kumaki', 'megane', 'inu', 'karasu', 'tori', 'same', 'wani', 'kawauso', 'ninja', 'ebi', 'kani', 'kaika', 'saboten', 'shiro', 'yonin', 'budou', 'budou2', 'aiai'];
 const SPR = {};
-function whiteOf(img) { const c = mk(img.width, img.height), x = c.getContext('2d'); x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return c; }
-const sprReady = Promise.all(SPR_NAMES.map(n => new Promise(r => { const i = new Image(); i.onload = () => { SPR[n] = [i, whiteOf(i)]; r(); }; i.onerror = () => r(); i.src = 'sprites/' + n + '.png'; })));
+function whiteOf(img) { const c = mk(img.width * HI, img.height * HI), x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return hiWrap(c); }
+const sprReady = Promise.all(SPR_NAMES.map(n => new Promise(r => { const i = new Image(); i.onload = () => { hiWrap(i); SPR[n] = [i, whiteOf(i)]; r(); }; i.onerror = () => r(); i.src = 'sprites/' + n + '.png'; })));
 const HEART = ['.rr.rr.', 'rwrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'];
 const STAR = ['...y...', '...y...', 'yyyyyyy', '.yyyyy.', '..yyy..', '.yy.yy.', 'yy...yy'];
 const toURL = c => c.toDataURL();
@@ -62,7 +72,7 @@ const starOn = toURL(sprite(STAR, { y: '#ffd23f' })), starOff = toURL(sprite(STA
 // ---------- エリア ----------
 const AREAS = [
  { name: 'はじまりの草原', sky: ['#6cbcff', '#8fd0ff', '#b8e4ff', '#dff4ff'], far: '#7cc46f', far2: '#5aa555', ground: ['#6ab04c', '#5ea343'], top: '#9be07a', mons: ['budou', 'budou2'], names: { budou: 'ぶどう', budou2: 'ぶどう' }, boss: 'saboten', bossName: 'サボテン', col: ['#9b6fc4', '#d9b8f0'], deco: 'tree', fx: 'cloud', mapG: '#79c05a', mapP: '#ead7a0' },
- { name: 'ささやきの森', sky: ['#1f4a3c', '#2b5d4a', '#3f7a5c', '#5d9a6f'], far: '#1c3d31', far2: '#244a3a', ground: ['#3d6b35', '#345e2e'], top: '#5d9a4a', mons: ['ichi', 'ni', 'san', 'shi'], names: { ichi: 'イチ', ni: 'ニッ', san: 'サン', shi: 'シー' }, boss: 'tamarin', bossName: 'エンペラータマリン', col: ['#e84a5f', '#ffe08a'], deco: 'pine', fx: 'firefly', mapG: '#3f7a3c', mapP: '#b89b6a' },
+ { name: 'ささやきの森', sky: ['#1f4a3c', '#2b5d4a', '#3f7a5c', '#5d9a6f'], far: '#1c3d31', far2: '#244a3a', ground: ['#3d6b35', '#345e2e'], top: '#5d9a4a', mons: ['yonin'], names: { yonin: 'イチ・ニッ・サン・シー' }, boss: 'tamarin', bossName: 'エンペラータマリン', col: ['#e84a5f', '#ffe08a'], deco: 'pine', fx: 'firefly', mapG: '#3f7a3c', mapP: '#b89b6a' },
  { name: 'こだまの洞窟', sky: ['#120e22', '#1b1530', '#2a2045', '#3a2d5c'], far: '#4a3d6e', far2: '#3a2f58', ground: ['#4b4458', '#403a4d'], top: '#6d6383', mons: ['karasu'], names: { karasu: 'からす' }, boss: 'wani', bossName: 'ワニ', col: ['#8a8a9a', '#c9a6ff'], deco: 'rock', fx: 'drip', mapG: '#4a4160', mapP: '#8a7fa8' },
  { name: 'こおりの山', sky: ['#8fbfe3', '#a9d0ec', '#c8e3f5', '#eaf6ff'], far: '#ffffff', far2: '#b8d3ea', ground: ['#eef5fb', '#dce9f3'], top: '#ffffff', mons: ['shiro'], names: { shiro: 'しろい3人' }, boss: 'kumaki', bossName: 'くまき', col: ['#ffffff', '#ffe08a'], deco: 'snowpine', fx: 'snow', mapG: '#e6f0f7', mapP: '#a9c6dd' },
  { name: 'さざなみの海辺', sky: ['#4fb0ec', '#72c3f2', '#9fd8f6', '#d2eefa'], far: '#2f8fd0', far2: '#6fbf73', ground: ['#f0d9a0', '#e6cc8e'], top: '#fff3cf', mons: ['ebi', 'kani', 'kaika'], names: { ebi: 'えび', kani: 'かに', kaika: 'かいかむり' }, boss: 'same', bossName: 'サメ', col: ['#ff8a80', '#bfe9ff'], deco: 'palm', fx: 'sparkle', mapG: '#ecd59b', mapP: '#c9a76a' },
@@ -71,8 +81,7 @@ const AREAS = [
 // なかま（ボス戦で1回ずつ手伝う）。from = このエリアをクリアすると仲間になる（-1 は最初から）
 // なかま（じゅもんで手伝う）。from = このエリアをクリアすると仲間になる（-1 は最初から）
 const ALLIES = [
- { id: 'upa', name: 'ウーパー', from: -1, label: 'いやし', mp: 3, desc: 'HPを たくさん かいふく' },
- { id: 'megane', name: 'メガネザル', from: 0, label: '見ぬく', mp: 2, desc: 'つぎの問題で まちがいを 2つ けす' },
+ { id: 'megane', name: 'メガネザル', from: -1, label: 'いやし・見ぬく', mp: 2, desc: 'ピンチで HPを かいふく（MP3）・まちがえた あとに まちがいを 2つ けす（MP2）' },
  { id: 'tori', name: 'とり', from: 2, label: 'ヒント', mp: 1, desc: 'つぎの問題で 訳を 見せる' }
 ];
 const PERAREA = 6;
@@ -177,7 +186,97 @@ function makeMap(a) {
 function shade(hex, d) { const n = parseInt(hex.slice(1), 16); const f = v => Math.max(0, Math.min(255, v + d)); return '#' + ((f(n >> 16) << 16) | (f(n >> 8 & 255) << 8) | f(n & 255)).toString(16).padStart(6, '0'); }
 // 背景と マップの絵は はじめて 使うときに 作る（エリアが 多いので）
 const lazyArr = mkf => new Proxy([], { get: (t, k) => typeof k === 'string' && /^\d+$/.test(k) ? (t[k] || (t[k] = mkf(+k))) : t[k] });
-const BG = lazyArr(makeBg), MAPS = lazyArr(makeMap);
+// ---------- カートゥーン風の 背景と マップ（太い ふち線・ずらした かげ・市松の 空） ----------
+const INK = '#2b1d3a', LW = 1.25;
+const lighten = (hex, d) => shade(hex, d);
+// かげ（右下に ずらした こい色）→ 本体（ふち線つき）
+function toonShape(x, path, fill, sh = 1.6, lw = LW) {
+  x.save(); x.translate(sh, sh); path(x); x.fillStyle = INK; x.fill(); x.restore();
+  path(x); x.fillStyle = fill; x.fill(); x.lineWidth = lw; x.strokeStyle = INK; x.lineJoin = 'round'; x.stroke();
+}
+const P = f => x => { x.beginPath(); f(x); };
+const circleP = (cx0, cy0, r) => P(x => x.arc(cx0, cy0, r, 0, Math.PI * 2));
+const rrP = (x0, y0, w, h, r) => P(x => x.roundRect(x0, y0, w, h, r));
+function cloud(x, cx0, cy0, s, col = '#fff') {
+  toonShape(x, P(x => { x.moveTo(cx0 - 14 * s, cy0 + 6 * s); x.quadraticCurveTo(cx0 - 16 * s, cy0 - 4 * s, cx0 - 7 * s, cy0 - 4 * s); x.quadraticCurveTo(cx0 - 4 * s, cy0 - 12 * s, cx0 + 4 * s, cy0 - 9 * s); x.quadraticCurveTo(cx0 + 12 * s, cy0 - 10 * s, cx0 + 12 * s, cy0 - 2 * s); x.quadraticCurveTo(cx0 + 19 * s, cy0 - 1 * s, cx0 + 17 * s, cy0 + 6 * s); x.closePath(); }), col, 1.4);
+}
+function toonDeco(x, type, bx, by, s, r) {
+  if (type === 'tree') { toonShape(x, rrP(bx - 2 * s, by - 12 * s, 4 * s, 12 * s, 1), '#a0612b'); toonShape(x, circleP(bx, by - 17 * s, 9 * s), '#3fae58'); x.fillStyle = '#7fe08a'; x.beginPath(); x.arc(bx - 3 * s, by - 20 * s, 2.6 * s, 0, 7); x.fill(); }
+  else if (type === 'pine' || type === 'snowpine') {
+    const g = type === 'pine' ? ['#2f8f5a', '#45a86c'] : ['#4f9f9a', '#6cc0b8'];
+    toonShape(x, rrP(bx - 1.6 * s, by - 7 * s, 3.2 * s, 7 * s, 1), '#7a4a2a');
+    toonShape(x, P(x => { x.moveTo(bx, by - 30 * s); x.lineTo(bx + 11 * s, by - 6 * s); x.quadraticCurveTo(bx, by - 3 * s, bx - 11 * s, by - 6 * s); x.closePath(); }), g[0]);
+    x.fillStyle = g[1]; x.beginPath(); x.moveTo(bx - 1, by - 27 * s); x.lineTo(bx - 6 * s, by - 10 * s); x.lineTo(bx - 2 * s, by - 10 * s); x.closePath(); x.fill();
+    if (type === 'snowpine') { x.fillStyle = '#fff'; x.beginPath(); x.moveTo(bx, by - 30 * s); x.lineTo(bx + 4 * s, by - 21 * s); x.quadraticCurveTo(bx, by - 19 * s, bx - 4 * s, by - 21 * s); x.closePath(); x.fill(); x.lineWidth = LW * .8; x.strokeStyle = INK; x.stroke(); }
+  }
+  else if (type === 'rock') { toonShape(x, P(x => { x.moveTo(bx - 9 * s, by); x.quadraticCurveTo(bx - 9 * s, by - 14 * s, bx - 1 * s, by - 16 * s); x.quadraticCurveTo(bx + 9 * s, by - 13 * s, bx + 9 * s, by); x.closePath(); }), '#8a7bb0'); x.fillStyle = '#b3a6d6'; x.beginPath(); x.ellipse(bx - 3 * s, by - 10 * s, 2 * s, 3.5 * s, -.4, 0, 7); x.fill(); }
+  else if (type === 'cactus') { toonShape(x, rrP(bx - 3 * s, by - 20 * s, 6 * s, 20 * s, 3 * s), '#4fb35f'); toonShape(x, rrP(bx - 9 * s, by - 14 * s, 4 * s, 8 * s, 2 * s), '#4fb35f'); toonShape(x, rrP(bx + 5 * s, by - 17 * s, 4 * s, 8 * s, 2 * s), '#4fb35f'); }
+  else if (type === 'palm') {
+    x.lineCap = 'round'; x.strokeStyle = INK; x.lineWidth = 4.2 * s; x.beginPath(); x.moveTo(bx, by); x.quadraticCurveTo(bx + 5 * s, by - 12 * s, bx + 2 * s, by - 24 * s); x.stroke(); x.strokeStyle = '#b07a3a'; x.lineWidth = 2.2 * s; x.stroke();
+    const tx = bx + 2 * s, ty = by - 24 * s;
+    for (const a of [-2.6, -1.9, -1.2, -.5]) toonShape(x, P(x => { x.moveTo(tx, ty); x.quadraticCurveTo(tx + Math.cos(a) * 9 * s - 3, ty + Math.sin(a) * 9 * s - 4, tx + Math.cos(a) * 14 * s, ty + Math.sin(a) * 7 * s + 6 * s); x.quadraticCurveTo(tx + Math.cos(a) * 7 * s, ty + Math.sin(a) * 4 * s + 2, tx, ty); }), '#3fae58', .8);
+    x.lineCap = 'butt';
+  }
+  else if (type === 'tower') { toonShape(x, rrP(bx - 6 * s, by - 26 * s, 12 * s, 26 * s, 1), '#4a2440'); toonShape(x, P(x => { x.moveTo(bx - 8 * s, by - 25 * s); x.lineTo(bx, by - 38 * s); x.lineTo(bx + 8 * s, by - 25 * s); x.closePath(); }), '#a8325a'); toonShape(x, rrP(bx - 2 * s, by - 19 * s, 4 * s, 5 * s, 2 * s), (r ?? 1) > .4 ? '#ffc14d' : '#2b1d3a', .5); }
+}
+function toonBg(a) {
+  const A = AREAS[a], th = A.th, [c, x] = mkHi(W, H), R = rng(a * 97 + 13), gt = 128;
+  const dark = th === 1 || th === 2 || th === 5;
+  // 空：市松 ＋ 白い 水玉
+  const s1 = A.sky[dark ? 2 : 1], s2 = lighten(s1, dark ? 10 : 14);
+  x.fillStyle = s1; x.fillRect(0, 0, W, gt);
+  x.fillStyle = s2; for (let yy = 0; yy < gt; yy += 20) for (let xx = (yy / 20 & 1) * 20; xx < W; xx += 40) x.fillRect(xx, yy, 20, 20);
+  x.fillStyle = dark ? '#ffffff1c' : '#ffffff70'; for (let yy = 2; yy < gt; yy += 4) for (let xx = 2; xx < W; xx += 4) { x.beginPath(); x.arc(xx, yy, .55, 0, 7); x.fill(); }
+  // 太陽・月・星
+  if (th === 0 || th === 4) toonShape(x, circleP(262, 30, 13), '#ffe066');
+  if (th === 3) toonShape(x, circleP(258, 28, 11), '#fff6c4');
+  if (dark) { toonShape(x, circleP(56, 30, 10), th === 5 ? '#ffd0e0' : '#fff6c4'); x.fillStyle = s1; x.beginPath(); x.arc(61, 26, 9, 0, 7); x.fill(); for (let i = 0; i < 18; i++) { x.fillStyle = '#ffffffcc'; const sx = R() * W, sy = R() * 70; x.beginPath(); x.arc(sx, sy, R() * .7 + .4, 0, 7); x.fill(); } }
+  // 雲
+  if (!dark) { cloud(x, 54, 34, 1.3); cloud(x, 200, 22, 1); if (th !== 4) cloud(x, 300, 52, .8); }
+  // 遠景
+  const ph = R() * 9;
+  const far2 = th === 3 ? '#cfe3f5' : th === 2 ? '#5b4d86' : A.far2, far = th === 3 ? '#e9f4fd' : th === 2 ? '#6e60a0' : A.far;
+  if (th === 3 || th === 2) {
+    toonShape(x, P(x => { x.moveTo(-5, gt); const pk = th === 3 ? [[30, 50], [80, 78], [130, 38], [190, 72], [240, 44], [300, 70], [330, 60]] : [[20, 70], [60, 92], [100, 64], [150, 90], [200, 58], [250, 88], [300, 66], [330, 80]]; pk.forEach(([px, py]) => x.lineTo(px, py)); x.lineTo(330, gt); x.closePath(); }), far2);
+    if (th === 3) { x.fillStyle = '#fff'; [[130, 38], [240, 44], [30, 50]].forEach(([px, py]) => { x.beginPath(); x.moveTo(px, py); x.lineTo(px + 9, py + 14); x.quadraticCurveTo(px, py + 18, px - 9, py + 14); x.closePath(); x.fill(); }); }
+  } else if (th === 4) {
+    toonShape(x, rrP(-5, 96, W + 10, 40, 0), '#4fb0ec', 0);
+    x.strokeStyle = '#ffffffcc'; x.lineWidth = 1.2; x.lineCap = 'round'; for (let i = 0; i < 14; i++) { const wx = R() * W, wy = 102 + R() * 20; x.beginPath(); x.moveTo(wx, wy); x.quadraticCurveTo(wx + 4, wy - 2, wx + 8, wy); x.stroke(); } x.lineCap = 'butt';
+  } else if (th === 5) {
+    [[40, 56], [72, 38], [104, 60], [204, 46], [236, 28], [268, 52]].forEach(([bx, h]) => { toonShape(x, rrP(bx, h, 18, gt - h, 1), far2); toonShape(x, P(x => { x.moveTo(bx - 2, h + 1); x.lineTo(bx + 9, h - 13); x.lineTo(bx + 20, h + 1); x.closePath(); }), '#7a1f45'); });
+    toonShape(x, rrP(30, 84, 260, 50, 2), far2);
+  } else {
+    toonShape(x, P(x => { x.moveTo(-5, gt); x.lineTo(-5, 92); for (let xx = 0; xx <= W + 10; xx += 10) x.lineTo(xx, 88 + Math.sin(xx * .025 + ph) * 12 + Math.sin(xx * .07) * 4); x.lineTo(W + 10, gt); x.closePath(); }), far2);
+  }
+  if (th !== 2 && th !== 3 && th !== 4 && th !== 5) toonShape(x, P(x => { x.moveTo(-5, gt); x.lineTo(-5, 108); for (let xx = 0; xx <= W + 10; xx += 10) x.lineTo(xx, 106 + Math.sin(xx * .04 + ph * 2) * 7); x.lineTo(W + 10, gt); x.closePath(); }), th === 0 ? '#5fc46a' : far);
+  // 近景の かざり
+  for (let i = 0; i < 7; i++) { const bx = 10 + i * 48 + R() * 20 | 0; if (bx > 100 && bx < 210) continue; toonDeco(x, A.deco, bx, gt + 3, R() > .5 ? 1.1 : .8, R()); }
+  // 地面：市松の タイル ＋ 上の ふち線
+  const g0 = A.ground[0], g1 = lighten(A.ground[0], 14);
+  for (let yy = gt; yy < H; yy += 13) for (let xx = 0; xx < W; xx += 24) { x.fillStyle = ((xx / 24 + (yy - gt) / 13) & 1) ? g0 : g1; x.fillRect(xx, yy, 24, 13); }
+  const gr = x.createLinearGradient(0, gt, 0, H); gr.addColorStop(0, '#ffffff00'); gr.addColorStop(1, '#ffffff40'); x.fillStyle = gr; x.fillRect(0, gt, W, H - gt);
+  x.fillStyle = INK; x.fillRect(0, gt - .6, W, LW);
+  return c;
+}
+function toonMap(a) {
+  const A = AREAS[a], [c, x] = mkHi(W, H), R = rng(a * 31 + 7), g = GRID[a];
+  const gA = A.mapG, gB = lighten(A.mapG, 10);
+  x.fillStyle = shade(gA, -30); x.fillRect(0, 0, W, H);
+  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) { x.fillStyle = (tx + ty) & 1 ? gA : gB; x.fillRect(tx * TS, MY + ty * TS, TS, TS); }
+  // 水
+  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 4) { toonShape(x, rrP(tx * TS + 1, MY + ty * TS + 1, TS - 2, TS - 2, 5), '#5fb8f0', .8); x.strokeStyle = '#fff'; x.lineWidth = 1; x.beginPath(); x.moveTo(tx * TS + 4, MY + ty * TS + 7); x.quadraticCurveTo(tx * TS + 7, MY + ty * TS + 5, tx * TS + 10, MY + ty * TS + 7); x.stroke(); }
+  // 道：まるい ふち線つき（ふち → 中身の 順に かく）
+  const road = (col, pad) => { x.fillStyle = col; for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 1) { const px = tx * TS, py = MY + ty * TS, on = (dx, dy) => (g[ty + dy] || [])[tx + dx] === 1; x.beginPath(); x.roundRect(px + 3 - pad, py + 3 - pad, TS - 6 + pad * 2, TS - 6 + pad * 2, 4); x.fill(); if (on(1, 0)) x.fillRect(px + 8, py + 3 - pad, TS, TS - 6 + pad * 2); if (on(0, 1)) x.fillRect(px + 3 - pad, py + 8, TS - 6 + pad * 2, TS); } };
+  road(INK, LW); road(A.mapP, 0);
+  // 草むら
+  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 3) { const px = tx * TS, py = MY + ty * TS; for (const [ox, oy] of [[4, 9], [11, 10], [8, 5]]) toonShape(x, P(x => { x.moveTo(px + ox - 3.5, py + oy + 3); x.lineTo(px + ox - 2, py + oy - 3); x.lineTo(px + ox, py + oy); x.lineTo(px + ox + 2, py + oy - 4); x.lineTo(px + ox + 3.5, py + oy + 3); x.closePath(); }), shade(gA, -18), .5, .8); }
+  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 2 || g[ty][tx] === 5) toonDeco(x, A.deco, tx * TS + 8, MY + ty * TS + 15, .5, R());
+  // 村
+  const [vx, vy] = VILLAGE, bx = vx * TS, by = MY + vy * TS;
+  toonShape(x, rrP(bx + 2, by + 5, 12, 10, 1), '#f3d9a6', .8, .9); toonShape(x, P(x => { x.moveTo(bx, by + 6); x.lineTo(bx + 8, by - 3); x.lineTo(bx + 16, by + 6); x.closePath(); }), '#e8505b', .8, .9); toonShape(x, rrP(bx + 6.5, by + 9, 3.5, 6, 1), '#8a5a2b', .3, .7);
+  return c;
+}
+const BG = lazyArr(toonBg), MAPS = lazyArr(toonMap);
 // ---------- 音 ----------
 let ac = null, master = null;
 function audio() {
@@ -254,10 +353,11 @@ const anims = [], parts = [], amb = [];
 function anim(ms, fn) { return new Promise(r => anims.push({ t0: performance.now(), ms, fn, r })); }
 function burst(x, y, cols, n = 18, sp = 2.2) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = Math.random() * sp + .5; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1, life: 30 + Math.random() * 20, c: pick(cols), s: Math.random() > .7 ? 2 : 1, g: .08 }); } }
 function slash(x, y) { for (let i = 0; i < 3; i++) parts.push({ slash: 1, x, y, k: i, life: 12 }); }
+const dot = (x0, y0, r) => { cx.beginPath(); cx.arc(x0, y0, r, 0, 7); cx.fill(); };
 function ambient(t) {
   const fx = AREAS[area].fx; if (scene === 'map') return;
   if (amb.length < 26 && Math.random() < .2) {
-    if (fx === 'cloud') amb.push({ t: 'c', x: -30, y: 8 + Math.random() * 40, v: .1 + Math.random() * .15, w: 14 + Math.random() * 14 });
+    if (fx === 'cloud' && amb.filter(p => p.t === 'c').length < 2 && Math.random() < .01) amb.push({ t: 'c', x: -40, y: 8 + Math.random() * 40, v: .1 + Math.random() * .15, w: 14 + Math.random() * 14 });
     if (fx === 'firefly') amb.push({ t: 'f', x: Math.random() * W, y: 60 + Math.random() * 70, v: 0, p: Math.random() * 6, life: 200 });
     if (fx === 'drip') amb.push({ t: 'd', x: Math.random() * W, y: 10 + Math.random() * 20, v: 1.5, life: 120 });
     if (fx === 'snow') amb.push({ t: 's', x: Math.random() * W, y: -2, v: .3 + Math.random() * .4, life: 400 });
@@ -267,18 +367,18 @@ function ambient(t) {
   }
   for (let i = amb.length - 1; i >= 0; i--) {
     const p = amb[i];
-    if (p.t === 'c') { p.x += p.v; cx.fillStyle = '#ffffffcc'; cx.fillRect(p.x | 0, p.y | 0, p.w | 0, 4); cx.fillRect(p.x + 4 | 0, p.y - 3 | 0, p.w - 8 | 0, 3); if (p.x > W) amb.splice(i, 1); continue; }
-    if (p.t === 'f') { p.p += .05; p.x += Math.sin(p.p) * .3; p.y += Math.cos(p.p * .7) * .2; cx.fillStyle = Math.sin(p.p * 3) > 0 ? '#fff59d' : '#fff59d55'; cx.fillRect(p.x | 0, p.y | 0, 1, 1); }
+    if (p.t === 'c') { p.x += p.v; cloud(cx, p.x, p.y, p.w / 30); if (p.x > W + 30) amb.splice(i, 1); continue; }
+    if (p.t === 'f') { p.p += .05; p.x += Math.sin(p.p) * .3; p.y += Math.cos(p.p * .7) * .2; cx.fillStyle = Math.sin(p.p * 3) > 0 ? '#fff59d' : '#fff59d55'; dot(p.x, p.y, 1.1); }
     if (p.t === 'd') { p.y += p.v; cx.fillStyle = '#9fd3ff'; cx.fillRect(p.x | 0, p.y | 0, 1, 2); if (p.y > 128) p.life = 0; }
-    if (p.t === 's') { p.y += p.v; p.x += Math.sin(p.y * .05) * .3; cx.fillStyle = '#fff'; cx.fillRect(p.x | 0, p.y | 0, 1, 1); }
+    if (p.t === 's') { p.y += p.v; p.x += Math.sin(p.y * .05) * .3; cx.fillStyle = '#fff'; dot(p.x, p.y, 1); }
     if (p.t === 'a') { p.x += p.v; cx.fillStyle = '#fff1c499'; cx.fillRect(p.x | 0, p.y | 0, 4, 1); }
     if (p.t === 'k') { cx.fillStyle = p.life % 16 < 8 ? '#ffffff' : '#bfe9ff'; cx.fillRect(p.x | 0, p.y | 0, p.life > 20 ? 2 : 1, 1); }
-    if (p.t === 'e') { p.y -= p.v; p.x += Math.sin(p.y * .1) * .3; cx.fillStyle = p.life % 20 < 10 ? '#ff7a45' : '#ffcf5a'; cx.fillRect(p.x | 0, p.y | 0, 1, 1); }
+    if (p.t === 'e') { p.y -= p.v; p.x += Math.sin(p.y * .1) * .3; cx.fillStyle = p.life % 20 < 10 ? '#ff7a45' : '#ffcf5a'; dot(p.x, p.y, .9); }
     if (--p.life <= 0 || p.x > W + 10 || p.y > H) amb.splice(i, 1);
   }
 }
 // flip：左右反転。もとの絵が 右向きの 敵だけ 反転して、カエルの ほう（左）を 向かせる
-const FACE_RIGHT = new Set(['wani', 'same', 'aiai']);
+const FACE_RIGHT = new Set(['same', 'aiai']);
 function drawActor(sp, wsp, sc, x, flash, alpha, bob, flip) {
   const w = sp.width * sc, h = sp.height * sc;
   cx.globalAlpha = alpha;
@@ -286,7 +386,7 @@ function drawActor(sp, wsp, sc, x, flash, alpha, bob, flip) {
   if (flip) { cx.save(); cx.translate(Math.round(x), 0); cx.scale(-1, 1); cx.drawImage(img, -Math.round(w / 2), Math.round(GY - h + bob), w, h); cx.restore(); }
   else cx.drawImage(img, Math.round(x - w / 2), Math.round(GY - h + bob), w, h);
   cx.globalAlpha = 1;
-  cx.fillStyle = '#00000044'; cx.fillRect(Math.round(x - w / 3), GY, Math.round(w * 2 / 3), 2);
+  cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, GY + .5, w / 3, 2.2, 0, 0, 7); cx.fill();
 }
 function stepAnims(t) { for (let i = anims.length - 1; i >= 0; i--) { const a = anims[i], p = Math.min(1, (t - a.t0) / a.ms); a.fn(p); if (p >= 1) { anims.splice(i, 1); a.r(); } } }
 // 画面が裏にあって描画が止まっても、動きの続きは進める
@@ -306,11 +406,11 @@ function frame(t) {
     if (hero.vis && SPR.hero) { const hb = hero.dy + (Math.sin(t / 260) > 0 ? 0 : -1); drawActor(SPR.hero[0], SPR.hero[1], 1, hero.x + hero.dx, hero.flash, 1, hb); drawAcc(hero.x + hero.dx, GY - SPR.hero[0].height + hb + 3, 2); }
     if (foe.vis && foe.s) drawActor(foe.s, foe.w, foe.sc, foe.x + foe.dx, foe.flash, foe.a, Math.round(Math.sin(t / 200) * (foe.boss ? 2 : 1.5)), FACE_RIGHT.has(foe.id));
     if (scene === 'battle' || scene === 'dungeon') statusBox();
-    if (foe.vis && foe.boss && foe.max) { const bw = 90; cx.fillStyle = '#000'; cx.fillRect(W - bw - 12, 8, bw + 4, 9); cx.fillStyle = '#3a3355'; cx.fillRect(W - bw - 10, 10, bw, 5); cx.fillStyle = foe.hp / foe.max > .3 ? '#ff4d5e' : '#ffd23f'; cx.fillRect(W - bw - 10, 10, Math.round(bw * foe.hp / foe.max), 5); }
+    if (foe.vis && foe.boss && foe.max) { const bw = 96, bx = W - bw - 10; toonShape(cx, rrP(bx, 6, bw, 12, 6), '#fff', 1.4); bar(bx + 5, 9.5, bw - 10, 5, foe.hp / foe.max, foe.hp / foe.max > .3 ? '#b06cff' : '#ff4d5e', '#eee'); }
   }
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i];
-    if (p.num) { p.y += p.vy; p.vy += .06; if (p.vy > 0) p.vy = 0; cx.font = '10px "DotGothic16", monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#000'; [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([a, b]) => cx.fillText(p.num, p.x + a, p.y + b)); cx.fillStyle = p.c; cx.fillText(p.num, p.x, p.y); if (--p.life <= 0) parts.splice(i, 1); continue; }
+    if (p.num) { p.y += p.vy; p.vy += .06; if (p.vy > 0) p.vy = 0; cx.font = '800 10px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#000'; [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([a, b]) => cx.fillText(p.num, p.x + a, p.y + b)); cx.fillStyle = p.c; cx.fillText(p.num, p.x, p.y); if (--p.life <= 0) parts.splice(i, 1); continue; }
     if (p.slash) { const k = 12 - p.life; cx.fillStyle = '#fff'; for (let j = 0; j < 14 + k; j++) cx.fillRect(p.x - 10 + j + p.k * 5, p.y - 12 + j - p.k * 3, 2, 1); }
     else { p.x += p.vx; p.y += p.vy; p.vy += p.g; cx.fillStyle = p.c; cx.fillRect(p.x | 0, p.y | 0, p.s, p.s); }
     if (--p.life <= 0) parts.splice(i, 1);
@@ -319,14 +419,18 @@ function frame(t) {
   cx.restore();
 }
 function rbox(x, y, w, h) { cx.fillStyle = '#000'; cx.fillRect(x + 1, y, w - 2, h); cx.fillRect(x, y + 1, w, h - 2); cx.fillStyle = '#fff'; cx.fillRect(x + 2, y + 1, w - 4, 1); cx.fillRect(x + 2, y + h - 2, w - 4, 1); cx.fillRect(x + 1, y + 2, 1, h - 4); cx.fillRect(x + w - 2, y + 2, 1, h - 4); }
+function bar(x, y, w, h, f, col, bg) { cx.beginPath(); cx.roundRect(x, y, w, h, h / 2); cx.fillStyle = bg; cx.fill(); if (f > 0) { cx.beginPath(); cx.roundRect(x, y, Math.max(h, w * Math.min(1, f)), h, h / 2); cx.fillStyle = col; cx.fill(); } cx.beginPath(); cx.roundRect(x, y, w, h, h / 2); cx.lineWidth = .9; cx.strokeStyle = INK; cx.stroke(); }
 function statusBox() {
-  const x = 6, y = 5, w = 74, h = 33; rbox(x, y, w, h);
-  cx.font = '8px "DotGothic16", monospace'; cx.textAlign = 'left'; cx.textBaseline = 'top';
-  cx.fillStyle = '#fff'; cx.fillText('カエル', x + 5, y + 3); cx.fillText('Lv' + (me.st ? me.st.lv : 1), x + 44, y + 3);
-  cx.fillStyle = hearts / MAXH <= .25 ? '#ff6b6b' : hearts / MAXH <= .5 ? '#ffd23f' : '#fff';
-  cx.fillText('H ' + hearts, x + 5, y + 13); cx.fillStyle = '#fff'; cx.fillText('M ' + mp, x + 40, y + 13);
-  cx.fillStyle = '#333'; cx.fillRect(x + 5, y + 25, w - 10, 3);
-  cx.fillStyle = hearts / MAXH <= .25 ? '#ff4d5e' : hearts / MAXH <= .5 ? '#ffd23f' : '#5fe08a'; cx.fillRect(x + 5, y + 25, Math.round((w - 10) * Math.max(0, hearts / MAXH)), 3);
+  // シールふうの ステータス（白・ふち線・ずらした かげ）
+  const x = 6, y = 5, w = 78, h = 33, f = Math.max(0, hearts / MAXH);
+  cx.save(); cx.translate(x, y); cx.rotate(-.02);
+  toonShape(cx, rrP(0, 0, w, h, 6), '#fff', 1.8);
+  cx.font = '900 8px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'left'; cx.textBaseline = 'top'; cx.fillStyle = INK;
+  cx.fillText('カエル　Lv' + (me.st ? me.st.lv : 1), 5, 3);
+  cx.font = '800 6px "M PLUS Rounded 1c", sans-serif'; cx.fillText('HP ' + hearts, 5, 13); cx.fillText('MP ' + mp, 46, 13);
+  bar(5, 20, w - 10, 4.5, f, f <= .25 ? '#ff4d5e' : f <= .5 ? '#ffb020' : '#ff6b8a', '#ffe0e6');
+  bar(5, 26.5, w - 10, 3.2, mp / MAXM, '#3fb6ff', '#dff3ff');
+  cx.restore();
 }
 const pos = { x: VILLAGE[0], y: VILLAGE[1], px: 0, py: 0, dir: 1, moving: false };
 function tileAt(x, y) { if (x < 0 || y < 0 || x >= MW || y >= MH) return 2; return GRID[area][y][x]; }
@@ -340,7 +444,7 @@ function drawMap(t) {
     cx.fillStyle = '#00000055'; cx.fillRect(x - hw, y + 3, hw * 2 + 1, 3);
     cx.fillStyle = '#1a1426'; cx.fillRect(x - hw, y - 5, hw * 2 + 1, 9);
     cx.fillStyle = done ? '#ffd23f' : open ? ((t / 300 | 0) % 2 ? '#ff7a6b' : '#ffffff') : '#7a7a8a'; cx.fillRect(x - hw + 1, y - 4, hw * 2 - 1, 7);
-    cx.fillStyle = '#1a1426'; cx.font = '7px "DotGothic16", monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(String(s + 1), x, y);
+    cx.fillStyle = '#1a1426'; cx.font = '800 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(String(s + 1), x, y);
     if (done) { cx.fillStyle = '#1a1426'; cx.fillRect(x + 6, y - 16, 1, 12); cx.fillStyle = '#ff4d5e'; cx.fillRect(x + 7, y - 16, 5, 4); }
   });
   // 出口
@@ -603,7 +707,7 @@ async function command(E, q) {
   // コマンドは なし（テンポ優先）。ピンチや まちがいの あとは、なかまと どうぐが 自動で 手伝う
   const al = id => party().find(a => a.id === id);
   if (hearts <= MAXH * .35) {
-    if (al('upa') && mp >= 3) { mp -= 3; hud(); await allyHop(al('upa')); sfx('card'); burst(hero.x, GY - 16, ['#7dff9b', '#ffffff', '#ffb3c7'], 16); const d = Math.round(MAXH * .45); heal(d); await say(`ウーパーの いやし！　HPが ${d} かいふくした。`); await sleep(350); }
+    if (al('megane') && mp >= 3) { mp -= 3; hud(); await allyHop(al('megane')); sfx('card'); burst(hero.x, GY - 16, ['#7dff9b', '#ffffff', '#ffb3c7'], 16); const d = Math.round(MAXH * .45); heal(d); await say(`メガネザルの いやし！　HPが ${d} かいふくした。`); await sleep(350); }
     else if (me.items.yaku > 0) { me.items.yaku--; sfx('card'); heal(30); store(); await say('ピンチ！　やくそうを つかった。HPが 30 かいふくした。'); await sleep(350); }
   }
   if (E.tried && !E.lastOk) {
@@ -772,31 +876,31 @@ async function defeat(field) {
 const LN = D.langName;
 const CH = [
   { goal: '村の人 3人と 話す',
-    intro: [[null, '', 'むかし、ことばの国には「ことばの石」が あった。'], ['aiai', 'まおうアイアイ', 'この石は いただく！　ことばなんて ぜんぶ きえてしまえ！'], [null, '', '石は 6つに われて、まものたちの 手に わたった。国じゅうの ことばが すこしずつ きえていく…'], ['upa', 'ウーパー', `カエル、たいへん！　村の みんなの ${LN}が きえかけてる！`], ['upa', 'ウーパー', 'もぐらの 畑の ことばも きえたって。まずは 村の みんなに 話を きいてみよう！']],
+    intro: [[null, '', 'むかし、ことばの国には「ことばの石」が あった。'], ['aiai', 'まおうアイアイ', 'この石は いただく！　ことばなんて ぜんぶ きえてしまえ！'], [null, '', '石は 6つに われて、まものたちの 手に わたった。国じゅうの ことばが すこしずつ きえていく…'], ['megane', 'メガネザル', `カエル、たいへん！　村の みんなの ${LN}が きえかけてる！`], ['megane', 'メガネザル', 'もぐらの 畑の ことばも きえたって。まずは 村の みんなに 話を きいてみよう！']],
     npc: { mogura: ['もぐら', '畑の ことばが きえちゃった…。この ことば、おぼえてる？', 'そうそう！　ありがとう。かけらは サボテンが もっていったよ。'], inu: ['いぬ', '宿屋の かんばんの 字が うすくなってるんだ。これ、なんて意味だっけ？', 'たすかった！　つかれたら いつでも 休みに おいで。'], kawauso: ['カワウソ', 'ずかんの ページが まっしろに…。この ことばの 意味は？', 'もどった！　あつめた カードは ずかんで 見られるよ。'] },
-    end: [['saboten', 'サボテン', 'うう…　この かけらは かえすよ…'], [null, '', 'ことばの石の かけら（1つめ）を 取りもどした！'], ['mogura', 'もぐら', '畑の ことばが もどってきた！　ありがとう、カエル！'], ['upa', 'ウーパー', 'つぎは 東の ささやきの森だね。']] },
-  { goal: 'イチ・ニッ・サン・シーの 順に 話しかける', order: true,
-    intro: [[null, '', 'ささやきの森。木が ざわざわと ささやいている。'], ['megane', 'メガネザル', 'やあ。きみたちも かけらを さがしてるの？　ぼくも いっしょに 行くよ。'], [null, '', 'メガネザルが なかまに なった！'], ['megane', 'メガネザル', 'この森は イチ・ニッ・サン・シーが 道を まよわせてる。1・2・3・4の 順に 話しかけると、道が ひらくらしい。']],
-    npc: { ichi: ['イチ', 'ぼくが 1ばん！　この ことばが わかったら 通してあげる。', 'せいかい！　つぎは ニッだよ。'], ni: ['ニッ', 'ぼくが 2ばん！　これは わかる？', 'やるね。つぎは サン。'], san: ['サン', 'ぼくが 3ばん！　これは？', 'ふふ、のこりは シーだけ。'], shi: ['シー', 'さいごは ぼく！　これが わかれば 道が ひらく。', 'まいった！　森の おくに エンペラータマリンが いるよ。'] },
+    end: [['saboten', 'サボテン', 'うう…　この かけらは かえすよ…'], [null, '', 'ことばの石の かけら（1つめ）を 取りもどした！'], ['mogura', 'もぐら', '畑の ことばが もどってきた！　ありがとう、カエル！'], ['megane', 'メガネザル', 'つぎは 東の ささやきの森だね。']] },
+  { goal: 'イチ・ニッ・サン・シーに 話しかける',
+    intro: [[null, '', 'ささやきの森。木が ざわざわと ささやいている。'], ['megane', 'メガネザル', 'この森は イチ・ニッ・サン・シーの 4人が 道を まよわせてる。話しかけてみよう。']],
+    npc: { yonin: ['イチ・ニッ・サン・シー', 'イチ「この ことばが わかったら」ニッ「通して」サン「あげる」シー「よ！」', 'イチ「まいった！」ニッ「森の おくに」サン「エンペラータマリンが」シー「いるよ！」'] },
     end: [['tamarin', 'エンペラータマリン', 'わたしの ひげより りっぱな ことばを 見せられては しかたない…'], [null, '', 'ことばの石の かけら（2つめ）を 取りもどした！'], ['megane', 'メガネザル', 'つぎは こだまの洞窟。声が きえる ふしぎな 場所だよ。']] },
   { goal: 'からすと とりに 話しかける',
-    intro: [[null, '', 'こだまの洞窟。…しーん。声が ひびかない。'], ['upa', 'ウーパー', 'からすが 洞窟の 声を うばっているんだって。'], ['megane', 'メガネザル', '奥で とりが つかまってるらしい。たすけに いこう。']],
+    intro: [[null, '', 'こだまの洞窟。…しーん。声が ひびかない。'], ['megane', 'メガネザル', 'からすが 洞窟の 声を うばっているんだって。'], ['megane', 'メガネザル', '奥で とりが つかまってるらしい。たすけに いこう。']],
     npc: { karasu: ['からす', 'カァ！　声は もらった。とりかえしたければ、この ことばを 言ってみな！', 'カァ…　しかたない。とりは 奥に いるよ。'], tori: ['とり', 'たすけて！　ここから 出る ことばを わすれちゃった…。これ、なんだっけ？', 'ありがとう！　ボスの ワニを たおしたら、ぼくも なかまに なるね。'] },
     end: [['wani', 'ワニ', 'ガブ…　ことばは 食べても おなかが ふくれなかった…'], [null, '', 'ことばの石の かけら（3つめ）を 取りもどした！　洞窟に 声が もどった。'], ['tori', 'とり', 'ぼくも いっしょに 行く！　ヒントの 力を つかってね。'], [null, '', 'とりが なかまに なった！']] },
   { goal: 'しろい3人に 話しかける',
-    intro: [[null, '', 'こおりの山。ふぶきの 中に、こおりついた 屋台が ある。'], ['upa', 'ウーパー', 'この屋台…　くまきの 屋台だ！'], ['megane', 'メガネザル', 'くまきは ことばを なくして、山の 上で こおってしまったらしい。']],
+    intro: [[null, '', 'こおりの山。ふぶきの 中に、こおりついた 屋台が ある。'], ['megane', 'メガネザル', 'この屋台…　くまきの 屋台だ！'], ['megane', 'メガネザル', 'くまきは ことばを なくして、山の 上で こおってしまったらしい。']],
     npc: { shiro: ['しろい3人', 'わたしたちも ことばが さむくて ちぢんでいるの。これ、あたためて くれる？', 'ぽかぽか…。くまきは 山の いちばん 上に いるわ。'] },
     end: [['kumaki', 'くまき', '…はっ！　おれは いったい…？'], [null, '', 'くまきの こおりが とけた！　ことばの石の かけら（4つめ）を 取りもどした！'], ['kumaki', 'くまき', 'ありがとな。また 屋台を ひらくから、食べに きてくれよ！']] },
   { goal: '貝に とじこもった 3人に 話しかける',
-    intro: [[null, '', 'さざなみの海辺。まおうの城は 海の むこうだ。'], ['upa', 'ウーパー', 'えびも かにも かいかむりも、こわくて 貝に とじこもってるみたい。'], ['tori', 'とり', '話しかけて、出てきて もらおう。']],
+    intro: [[null, '', 'さざなみの海辺。まおうの城は 海の むこうだ。'], ['megane', 'メガネザル', 'えびも かにも かいかむりも、こわくて 貝に とじこもってるみたい。'], ['tori', 'とり', '話しかけて、出てきて もらおう。']],
     npc: { ebi: ['えび', 'こわいよう…。この ことばを 言えたら 出ていく。', 'ぴょん！　ありがとう。'], kani: ['かに', 'チョキ…。これ、なんて 意味だ？', 'チョキチョキ！　出られた！'], kaika: ['かいかむり', 'わたしの 貝は かたいわよ。この ことばで あけて ごらん。', 'あら、ひらいた。サメが 船を もっているわ。'] },
     end: [['same', 'サメ', 'まけたよ。おれの 船に のりな。城まで つれてってやる。'], [null, '', 'ことばの石の かけら（5つめ）を 取りもどした！'], ['megane', 'メガネザル', 'いよいよ まおうの城だ。']] },
   { goal: '城の 門の 忍者に 話しかける',
-    intro: [[null, '', 'まおうの城。くらい 空に いなずまが はしる。'], ['upa', 'ウーパー', 'さいごの かけらは まおうアイアイが もっている。'], ['tori', 'とり', '門に 忍者が いるよ。']],
+    intro: [[null, '', 'まおうの城。くらい 空に いなずまが はしる。'], ['megane', 'メガネザル', 'さいごの かけらは まおうアイアイが もっている。'], ['tori', 'とり', '門に 忍者が いるよ。']],
     npc: { ninja: ['忍者', '…この 門を 通りたくば、この ことばを 見やぶれ。', '…見事。通るがよい。'] },
-    end: [['aiai', 'まおうアイアイ', 'なぜだ…　なぜ おまえは ことばを すてない…'], ['aiai', 'まおうアイアイ', 'わたしは むかし、ことばを まちがえて わらわれた。だから ことばなんて きらいだった…'], ['upa', 'ウーパー', 'まちがえても いいんだよ。カエルだって たくさん まちがえて ここまで きたんだから。'], ['aiai', 'まおうアイアイ', '…まちがえても、いいのか…'], [null, '', 'ことばの石の かけらが 6つ そろった！　石が ひかり、国じゅうに ことばが もどっていく。'], ['aiai', 'アイアイ', `…わたしも、もういちど ${LN}を まなんでみるよ。`], [null, '', 'ことばの冒険　おしまい。'], [null, '', 'せかいの石碑で 世界レベルを かえると、べつの ことばで 冒険を つづけられるよ。']] }
+    end: [['aiai', 'まおうアイアイ', 'なぜだ…　なぜ おまえは ことばを すてない…'], ['aiai', 'まおうアイアイ', 'わたしは むかし、ことばを まちがえて わらわれた。だから ことばなんて きらいだった…'], ['megane', 'メガネザル', 'まちがえても いいんだよ。カエルだって たくさん まちがえて ここまで きたんだから。'], ['aiai', 'まおうアイアイ', '…まちがえても、いいのか…'], [null, '', 'ことばの石の かけらが 6つ そろった！　石が ひかり、国じゅうに ことばが もどっていく。'], ['aiai', 'アイアイ', `…わたしも、もういちど ${LN}を まなんでみるよ。`], [null, '', 'ことばの冒険　おしまい。'], [null, '', 'せかいの石碑で 世界レベルを かえると、べつの ことばで 冒険を つづけられるよ。']] }
 ];
-const SPEAK_NAME = { hero: 'カエル', upa: 'ウーパー', megane: 'メガネザル', tori: 'とり' };
+const SPEAK_NAME = { hero: 'カエル', megane: 'メガネザル', tori: 'とり' };
 const ST = () => { const s = me.story = me.story || {}; s.intro = s.intro || {}; s.talk = s.talk || {}; s.end = s.end || {}; return s; };
 const npcIds = a => Object.keys((CH[a] || {}).npc || {});
 const talked = (a, id) => !!ST().talk[a + '-' + id];
@@ -878,7 +982,7 @@ function drawNpcs(t) {
 
 // ---------- プロローグと チュートリアル（スキップできる） ----------
 let tutWait = null;
-const U = t => ['upa', 'ウーパー', t];
+const U = t => ['megane', 'メガネザル', t];
 async function waitSteps(n) { return new Promise(r => tutWait = { n, r }); }
 async function tutorial(again) {
   // 1. 歩く
@@ -1568,7 +1672,7 @@ async function dungeonList() {
   return dungeon(i);
 }
 async function dGuard(w, i, n) {
-  foe.id = pick(['budou', 'ichi', 'ni', 'san', 'karasu', 'shiro', 'ebi', 'kani', 'ninja', 'shi']); [foe.s, foe.w] = SPR[foe.id]; foe.sc = 1; foe.boss = false; foe.vis = true; foe.dx = 0;
+  foe.id = pick(['budou', 'yonin', 'karasu', 'shiro', 'ebi', 'kani', 'ninja']); [foe.s, foe.w] = SPR[foe.id]; foe.sc = 1; foe.boss = false; foe.vis = true; foe.dx = 0;
   sfx('appear'); await anim(400, p => { foe.a = p; foe.dx = (1 - p) * 60; });
   tagAt(w.f);
   await say(`番人 ${i + 1}/${n}：「${ko(w.f)}」の ふだを持っている！　${w.f !== w.w ? `もとの形は ${ko(w.w)}。` : ''}意味は？`); speak(w.f);
@@ -1877,12 +1981,11 @@ const CHAT_AREA = [
   ['まおうの 城…　でも みんな いっしょなら こわくない。', 'ここまで 来られたのは、たくさん まちがえて 覚えたからだよ。']
 ];
 const CHAT_TIP = {
-  upa: [(w, m) => `ねえねえ、「${w}」って「${m}」って 意味だよね！　さっき 覚えたんだ。`, (w, m) => `「${w}」…「${m}」。声に 出すと 覚えやすいね！`],
   megane: [(w, m) => `「${w}」は「${m}」。わすれないように、心の中で 3回 言ってみよう。`, (w, m) => `ふむ。「${w}」＝「${m}」。にた ことばと まちがえないように。`],
   tori: [(w, m) => `「${w}」！「${w}」！　${m}！　…くちぐせに なっちゃった。`, (w, m) => `とりは「${w}」が すき！　だって「${m}」だもん！`]
 };
-const CHAT_ASK = { upa: 'あれ、「W」って なんだっけ？　カエル、おしえて！', megane: 'もんだい。「W」の 意味は？', tori: '「W」って どういう 意味？　とり、わすれちゃった！' };
-const CHAT_OK = { upa: 'そうそう！　ありがとう、カエル！', megane: 'せいかい。さすがだね。', tori: 'それそれ！　カエル すごーい！' };
+const CHAT_ASK = { megane: 'もんだい。「W」の 意味は？', tori: '「W」って どういう 意味？　とり、わすれちゃった！' };
+const CHAT_OK = { megane: 'せいかい。さすがだね。', tori: 'それそれ！　カエル すごーい！' };
 let chatSteps = 0;
 async function allyChat() {
   const al = pick(party()), A = AREAS[area], th = A.th || 0;
@@ -1891,11 +1994,11 @@ async function allyChat() {
   me.cnt.chat = (me.cnt.chat || 0) + 1; store();
   talkSet(al.id);
   if (kind === 0) { await say(`<b>${esc(al.name)}</b>「${esc(pick(CHAT_AREA[th % 6]))}」`); await buttons(['▶ つぎへ']); }
-  else if (kind === 1) { const w = reviewPick(owned); speak(w.w); await say(`<b>${esc(al.name)}</b>「${pick(CHAT_TIP[al.id] || CHAT_TIP.upa)(ko(w.w), esc(w.m))}」`); await buttons(['▶ つぎへ']); }
+  else if (kind === 1) { const w = reviewPick(owned); speak(w.w); await say(`<b>${esc(al.name)}</b>「${pick(CHAT_TIP[al.id] || CHAT_TIP.megane)(ko(w.w), esc(w.m))}」`); await buttons(['▶ つぎへ']); }
   else {
-    const w = reviewPick(owned); await say(`<b>${esc(al.name)}</b>「${(CHAT_ASK[al.id] || CHAT_ASK.upa).replace('W', ko(w.w))}」`); await sleep(500);
+    const w = reviewPick(owned); await say(`<b>${esc(al.name)}</b>「${(CHAT_ASK[al.id] || CHAT_ASK.megane).replace('W', ko(w.w))}」`); await sleep(500);
     const ok = await quizWord(w, 0);
-    if (ok) { sfx('card'); me.coins = (me.coins || 0) + 1; store(); hud(); await say(`<b>${esc(al.name)}</b>「${CHAT_OK[al.id] || CHAT_OK.upa}」<span class="tr">コイン +1</span>`); }
+    if (ok) { sfx('card'); me.coins = (me.coins || 0) + 1; store(); hud(); await say(`<b>${esc(al.name)}</b>「${CHAT_OK[al.id] || CHAT_OK.megane}」<span class="tr">コイン +1</span>`); }
     else await say(`<b>${esc(al.name)}</b>「そっか、「${ko(w.w)}」は「${esc(w.m)}」だったね。いっしょに 覚えよう！」`);
     await buttons(['▶ つぎへ']);
   }
@@ -1948,7 +2051,7 @@ function drawRoom(t) {
   cx.drawImage(ROOMBG, 0, 0);
   FURN.filter(f => roomHas(f.id)).sort((a, b) => (a.id === 'rug' ? -1 : 0) - (b.id === 'rug' ? -1 : 0) || (a.r[1] + a.r[3]) - (b.r[1] + b.r[3])).forEach(f => drawFurn(f, t));
   if (SPR.hero) { const s = SPR.hero[0], bx = 140 + Math.round(Math.sin(t / 900) * 12); cx.fillStyle = '#00000033'; cx.fillRect(bx - 10, 160, 20, 2); cx.drawImage(s, Math.round(bx - s.width / 2), 160 - s.height + ((t / 260 | 0) % 2 ? 0 : -1)); }
-  if (roomTag && roomTag.until > performance.now()) { const [X, Y, w] = roomTag.f.r; cx.font = '10px "DotGothic16", monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; const tx = Math.min(W - 40, Math.max(40, X + w / 2)), ty = Math.max(10, Y - 8), tw = cx.measureText(roomTag.s).width + 10; cx.fillStyle = '#000'; cx.fillRect(tx - tw / 2, ty - 7, tw, 14); cx.fillStyle = '#fff'; cx.fillRect(tx - tw / 2 + 1, ty - 6, tw - 2, 12); cx.fillStyle = '#1a1426'; cx.fillText(roomTag.s, tx, ty + 1); }
+  if (roomTag && roomTag.until > performance.now()) { const [X, Y, w] = roomTag.f.r; cx.font = '800 10px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; const tx = Math.min(W - 40, Math.max(40, X + w / 2)), ty = Math.max(10, Y - 8), tw = cx.measureText(roomTag.s).width + 10; cx.fillStyle = '#000'; cx.fillRect(tx - tw / 2, ty - 7, tw, 14); cx.fillStyle = '#fff'; cx.fillRect(tx - tw / 2 + 1, ty - 6, tw - 2, 12); cx.fillStyle = '#1a1426'; cx.fillText(roomTag.s, tx, ty + 1); }
 }
 let roomTag = null;
 cv.addEventListener('click', e => {
@@ -2019,15 +2122,15 @@ function drawBossFx(t) {
     if (p > .2) {
       cx.fillStyle = '#000000cc'; cx.fillRect(sx, 70, W, 30);
       cx.fillStyle = '#ff3355'; cx.fillRect(sx, 70, W, 2); cx.fillRect(sx, 98, W, 2);
-      cx.font = '8px "DotGothic16", monospace'; cx.textAlign = 'left'; cx.textBaseline = 'middle'; cx.fillStyle = '#ff7a8a';
+      cx.font = '800 8px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'left'; cx.textBaseline = 'middle'; cx.fillStyle = '#ff7a8a';
       for (let i = 0; i < 6; i++) cx.fillText('BOSS', sx + ((i * 64 + p * 60) % (W + 64)) - 64, 76);
-      cx.font = '16px "DotGothic16", monospace'; cx.textAlign = 'center'; cx.fillStyle = '#000'; cx.fillText(bfx.name, sx + W / 2 + 1, 91); cx.fillStyle = '#fff'; cx.fillText(bfx.name, sx + W / 2, 90);
+      cx.font = '800 16px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.fillStyle = '#000'; cx.fillText(bfx.name, sx + W / 2 + 1, 91); cx.fillStyle = '#fff'; cx.fillText(bfx.name, sx + W / 2, 90);
     }
   }
   if (bfx.k === 'fin') {
     if (p < .25) { cx.fillStyle = `rgba(255,255,255,${1 - p / .25})`; cx.fillRect(0, 0, W, H); }
     for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28 + p * 2, r1 = 10 + p * 120, r2 = r1 + 18; cx.strokeStyle = '#ffffffcc'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(foe.x + Math.cos(a) * r1, GY - 30 + Math.sin(a) * r1); cx.lineTo(foe.x + Math.cos(a) * r2, GY - 30 + Math.sin(a) * r2); cx.stroke(); }
-    if (p > .15) { const s = Math.min(1, (p - .15) / .2); cx.font = `${Math.round(10 + s * 10)}px "DotGothic16", monospace`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#000'; cx.fillText('とどめ！', W / 2 + 2, 42); cx.fillStyle = '#ffd23f'; cx.fillText('とどめ！', W / 2, 40); }
+    if (p > .15) { const s = Math.min(1, (p - .15) / .2); cx.font = `800 ${Math.round(10 + s * 10)}px "M PLUS Rounded 1c", sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#000'; cx.fillText('とどめ！', W / 2 + 2, 42); cx.fillStyle = '#ffd23f'; cx.fillText('とどめ！', W / 2, 40); }
   }
 }
 

@@ -9,20 +9,20 @@
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ことばの冒険">
-<meta name="theme-color" content="#120e24">
+<meta name="theme-color" content="#fff6e6">
 <meta name="claude:search" content="ドット絵のレトロRPG風の語学学習ゲーム。カエルの勇者と仲間が魔物の名前（韓国語・英語・中国語・フランス語・イタリア語の単語、タイトルで言語と級をえらぶ）の意味を当ててカードにし、ボス戦では例文の空欄に合う単語カードを出して攻撃する。草原から魔王城まで6つのエリアと33のステージ、集めたカードの図鑑、チップチューンの音つき。コマンド式のターン制バトル（敵も毎ターン攻撃・ちからため・敵ごとのじゃま）、レベル・経験値・HP/MP・装備、道中のランダム戦闘、道具屋・宿屋・仲間のじゅもん、長文を階ごとに読み進める物語ダンジョン（扉の空欄・宝箱の質問・並べかえボス）、おつかいメモどおりに注文する屋台（言語ごとに屋台と店主がちがう。タガログ語は屋台だけ）もある。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Do+Hyeon&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800;900&family=Do+Hyeon&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#120e24;--win:#000;--win2:#000;--line:#f4f1e6;--ink:#f4f1e6;--acc:#ffd23f;--red:#ff5a5f;--ok:#7dff9b}
+:root{color-scheme:light;--bg:#ffe9c7;--win:#fff6e6;--win2:#fff;--line:#2b1d3a;--ink:#2b1d3a;--acc:#6c4bd8;--red:#e5484d;--ok:#2e9e4f;--lime:#b8f04a}
 *{box-sizing:border-box;min-width:0}
 html,body{background:var(--bg)}
-body{margin:0;color:var(--ink);font:16px/1.6 'DotGothic16',system-ui,sans-serif;overflow-x:clip;
+body{margin:0;color:var(--ink);font:16px/1.6 'M PLUS Rounded 1c',system-ui,sans-serif;overflow-x:clip;
  background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:12px 12px}
-.ko{font-family:'Do Hyeon','DotGothic16',sans-serif;letter-spacing:.03em}
-html:not([data-lang=ko]) .ko{font-family:'DotGothic16','Noto Sans SC',sans-serif;letter-spacing:0}
-.lvinfo{display:block;font-size:12px;color:#c9d2ff}
+.ko{font-family:'Do Hyeon','M PLUS Rounded 1c',sans-serif;letter-spacing:.03em}
+html:not([data-lang=ko]) .ko{font-family:'M PLUS Rounded 1c','Noto Sans SC',sans-serif;letter-spacing:0}
+.lvinfo{display:block;font-size:12px;color:#6b5b7a}
 .lvs button{min-width:7.5em}
 .card.opt{min-height:0}
 .game{max-width:960px;margin:0 auto;padding:12px 12px 32px}
@@ -31,13 +31,13 @@ html:not([data-lang=ko]) .ko{font-family:'DotGothic16','Noto Sans SC',sans-serif
 .hearts{display:flex;gap:3px;align-items:center}
 .hearts img{width:21px;height:18px;image-rendering:pixelated}
 .screen{position:relative;aspect-ratio:16/9;max-width:max(300px,calc((100svh - 330px) * 16 / 9));margin-inline:auto !important;border:4px solid #000;box-shadow:0 0 0 4px var(--line),0 0 0 8px #000;margin:8px;background:#000;overflow:hidden}
-canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+canvas{display:block;width:100%;height:100%}
 #ov{position:absolute;inset:0;pointer-events:none}
 #ov button{pointer-events:auto}
 .win{margin:24px 8px 0;background:var(--win);border:3px solid var(--line);outline:3px solid #000;box-shadow:inset 0 0 0 3px #000,inset 0 0 0 5px #fff6;border-radius:8px;padding:14px 16px 16px;min-height:200px}
 #msg{min-height:3.2em;font-size:17px;margin-bottom:12px}
 #msg .ko{font-size:1.3em;color:var(--acc)}
-#msg .tr{display:block;color:#c9d2ff;font-size:15px;margin-top:4px}
+#msg .tr{display:block;color:#6b5b7a;font-size:15px;margin-top:4px}
 button{font:inherit;color:inherit;background:var(--win2);border:2px solid #ffffffaa;border-radius:6px;min-height:44px;padding:6px 12px;cursor:pointer;text-align:left}
 button:hover:not(:disabled){background:#1e1e2e}
 button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -60,7 +60,7 @@ button:disabled{opacity:.4;cursor:default}
 .mini{min-height:32px;padding:2px 10px;font-size:14px;margin-left:8px}
 .choices button.bad{border-color:var(--red);text-decoration:line-through}
 .choices button.good{border-color:var(--ok);background:#1d5a3a}
-.choices kbd{font:inherit;color:#9aa6e6;font-size:13px;margin-right:6px}
+.choices kbd{font:inherit;color:#8a7a9a;font-size:13px;margin-right:6px}
 .hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
 .card{background:linear-gradient(#fffaf0,#f0d9a0);color:#2b1d0e;border:3px solid #2b1d0e;border-radius:6px;box-shadow:inset 0 0 0 3px #fffaf0;text-align:center;padding:10px 6px 8px;position:relative}
 .card:hover:not(:disabled){background:linear-gradient(#ffffff,#ffe9b0);transform:translateY(-3px)}
@@ -74,7 +74,7 @@ button:disabled{opacity:.4;cursor:default}
 .skills{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .skill{font-size:15px;border-color:#7dff9b;background:#15402e}
 .skill.item{border-color:#ffd23f;background:#4a3a10}
-.skill small,.skills small{display:block;font-size:13px;color:#c9d2ff}
+.skill small,.skills small{display:block;font-size:13px;color:#6b5b7a}
 .town{margin-top:10px}
 .dun{border-color:#b6a9ff;background:#2a1f5a}
 .yat{border-color:#ff9e7a;background:#5a1f2a}
@@ -84,16 +84,16 @@ button:disabled{opacity:.4;cursor:default}
 .phr span{display:block}
 .dlist{display:grid;gap:8px}.dlist .ko{font-size:19px;color:var(--acc)}
 .story{font-size:18px;line-height:1.9}.story mark{background:#ffd23f33;color:var(--acc);border-bottom:2px solid var(--acc);padding:0 2px}
-.oj{display:block;font-size:13px;color:#c9d2ff}
+.oj{display:block;font-size:13px;color:#6b5b7a}
 .tiles{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .tile{font-size:19px;background:#fffaf0;color:#3a1d6e;border-color:#2b1d0e}
 .tile:hover{background:#ffe9b0!important}
 .built{display:block;min-height:1.6em;color:#fff}.built.okk{color:var(--ok)}
-#acts .choices kbd{font:inherit;color:#9aa6e6;font-size:13px;margin-right:6px}
+#acts .choices kbd{font:inherit;color:#8a7a9a;font-size:13px;margin-right:6px}
 @keyframes sh{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
 .spell{background:#0b0f33;border:3px dashed #8c7bff;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:21px;line-height:1.6}
-.spell .tr{display:block;font-family:'DotGothic16',sans-serif;font-size:15px;color:#c9d2ff;margin-top:4px}
-.spell .lab{display:block;font-family:'DotGothic16',sans-serif;font-size:13px;color:#b6a9ff}
+.spell .tr{display:block;font-family:'M PLUS Rounded 1c',sans-serif;font-size:15px;color:#6b5b7a;margin-top:4px}
+.spell .lab{display:block;font-family:'M PLUS Rounded 1c',sans-serif;font-size:13px;color:#b6a9ff}
 .blank{display:inline-block;min-width:3.5em;border-bottom:3px solid var(--acc);text-align:center;color:var(--acc)}
 .blank.fill{border-color:var(--ok);color:var(--ok);animation:pop .4s}
 @keyframes pop{0%{transform:scale(1.5)}100%{transform:scale(1)}}
@@ -122,12 +122,51 @@ button:disabled{opacity:.4;cursor:default}
 .zdet .ko.big{font-size:32px;color:var(--acc)}
 .zdet .ans{color:var(--ok)}
 .zhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
-.help{font-size:14px;color:#c9d2ff;margin:10px 0 0}
+.help{font-size:14px;color:#6b5b7a;margin:10px 0 0}
 @media (max-width:600px){.choices{grid-template-columns:minmax(0,1fr)}#msg{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.card.shake,.blank.fill{animation:none}.choices button::before,.cmd button::before{animation:none!important}}
 .mapui{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pad{display:grid;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,36px);gap:4px}.pad button{padding:0;min-height:0;font-size:14px}.pad [data-d="0,-1"]{grid-column:2;grid-row:1}.pad [data-d="-1,0"]{grid-column:1;grid-row:2}.pad [data-d="0,1"]{grid-column:2;grid-row:2}.pad [data-d="1,0"]{grid-column:3;grid-row:2}.mapui .row{flex:1}#screen canvas{cursor:pointer}.mis{display:grid;gap:6px;margin-bottom:8px}.mi{border:2px solid #fff;border-radius:6px;padding:6px 10px;display:grid;gap:2px}.mi span{font-size:12px;color:#cfc8e6}.mi.ok{border-color:#ffd23f}.mi.ok b{color:#ffd23f}.mi.story{border-color:#8fd3ff}.mi.story b{color:#8fd3ff}.mi.day{border-color:#5fe08a}.mi.day b{color:#5fe08a}.mi button{justify-self:start;margin-top:4px}.toast{position:absolute;left:50%;top:8%;transform:translateX(-50%);background:#000;border:2px solid #ffd23f;color:#ffd23f;border-radius:6px;padding:6px 12px;font-size:13px;z-index:5;white-space:nowrap;animation:tin 2.6s forwards}@keyframes tin{0%{opacity:0;top:2%}10%,85%{opacity:1;top:8%}100%{opacity:0}}
 .ztabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}.ztabs button{padding:4px 10px;min-height:0}.ztabs button.on{background:var(--acc);color:#000}.ztabs input{flex:1;min-width:160px;padding:6px 8px;font:inherit;background:#000;color:#fff;border:2px solid #fff;border-radius:6px}.zgrid .card.weak{outline:2px dashed #ff6b6b;outline-offset:-4px}.zpage{grid-column:1/-1;display:flex;gap:8px;justify-content:center}.zrec{font-size:13px;color:#cfc8e6;margin:4px 0 8px}
 .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.mgrid button{min-height:58px;font-size:15px;padding:4px}.mgrid button .ko{font-size:18px}textarea.code{width:100%;box-sizing:border-box;font:12px monospace;background:#000;color:#fff;border:2px solid #fff;border-radius:6px;padding:6px;word-break:break-all}@media (pointer:coarse){.pad{grid-template-columns:repeat(3,54px);grid-template-rows:repeat(2,48px)}.pad button{font-size:18px}#acts button{min-height:46px}#screen canvas{touch-action:none}}
+
+/* ---------- カートゥーン風（太い ふち線・ずらした かげ・ぷっくりボタン） ---------- */
+body{font-weight:700;background-color:#ffe9c7;background-image:radial-gradient(#ffffff 1.6px,transparent 1.6px);background-size:18px 18px}
+.hud{background:#fff;border:4px solid var(--ink);border-radius:24px;padding:6px 10px 6px 18px;box-shadow:4px 4px 0 var(--ink)}
+.hud .area{color:var(--ink);font-weight:900;background:var(--lime);border:3px solid var(--ink);border-radius:999px;padding:0 12px;margin-right:auto}
+.hud button{border-radius:999px;box-shadow:0 3px 0 var(--ink)}
+.screen{border:5px solid var(--ink);box-shadow:8px 8px 0 var(--ink);border-radius:22px;background:#8fdcff}
+.win{background:var(--win);border:5px solid var(--ink);outline:0;box-shadow:7px 7px 0 var(--ink);border-radius:22px}
+button{background:#fff;color:var(--ink);border:4px solid var(--ink);border-radius:16px;box-shadow:0 5px 0 var(--ink);font-weight:800;transition:transform .08s,box-shadow .08s}
+button:hover:not(:disabled){background:var(--lime);transform:translateY(-2px);box-shadow:0 7px 0 var(--ink)}
+button:active:not(:disabled){transform:translateY(3px);box-shadow:0 2px 0 var(--ink)}
+.choices button{counter-increment:ch}
+.choices button::before,.cmd button::before{color:var(--acc)}
+.choices button.good{background:#c8f7a0;border-color:var(--ink)}
+.choices button.bad{background:#ffd6dc;border-color:var(--ink)}
+.choices button.glowb{box-shadow:0 5px 0 var(--ink),0 0 0 4px #ffe066}
+.cmd{border:4px solid var(--ink);background:#fff}
+.timer{height:14px;border:4px solid var(--ink);border-radius:999px;background:#fff}
+.timer i{background:repeating-linear-gradient(45deg,#ffd23f 0 12px,#ffbe0b 12px 24px)}
+#msg .ko,.dlist .ko,.got .ko{color:var(--acc)}
+.card{border:4px solid var(--ink);border-radius:14px;box-shadow:0 5px 0 var(--ink)}
+.skill{background:#e6ffd6;border-color:var(--ink)}.skill.item{background:#fff2c2;border-color:var(--ink)}
+.dun{background:#ece6ff;border-color:var(--ink)}.yat{background:#ffe3d9;border-color:var(--ink)}
+.spell{background:#fff;border:4px dashed var(--acc);border-radius:14px}
+.spell .lab{color:var(--acc)}
+.got span{background:#fff;border:3px solid var(--ink);border-radius:999px}
+.built{color:var(--ink)}
+.zk{background:#fff6e6f5}.zk h2{color:var(--ink);font-weight:900}
+.zdet{background:#fff;border:4px solid var(--ink);border-radius:16px;box-shadow:5px 5px 0 var(--ink)}
+.zgrid .card.no{background:#eee6f5;color:#9a8aac;border-color:#9a8aac}
+.ztabs button.on{background:var(--lime);color:var(--ink)}
+.ztabs input{background:#fff;color:var(--ink);border:3px solid var(--ink);border-radius:10px}
+.title h1{color:#ffe066;font-weight:900;-webkit-text-stroke:0;text-shadow:3px 3px 0 var(--ink),-3px -3px 0 var(--ink),3px -3px 0 var(--ink),-3px 3px 0 var(--ink),0 3px 0 var(--ink),0 -3px 0 var(--ink),3px 0 0 var(--ink),-3px 0 0 var(--ink),7px 7px 0 var(--ink)}
+.title p{color:#fff;font-weight:900;text-shadow:2px 2px 0 var(--ink),-2px -2px 0 var(--ink),2px -2px 0 var(--ink),-2px 2px 0 var(--ink)}
+.tag{background:#fff;color:var(--ink);border:3px solid var(--ink);border-radius:999px;box-shadow:3px 3px 0 var(--ink);font-weight:900}
+.node{color:#fff;font-weight:900;text-shadow:2px 2px 0 var(--ink),-1px -1px 0 var(--ink),1px -1px 0 var(--ink),-1px 1px 0 var(--ink)}
+.node:hover:not(:disabled){background:#ffffff44;transform:translate(-50%,-50%);box-shadow:none}
+.node,.node:active{box-shadow:none!important;border:0!important;background:transparent}
+.pad button{border-radius:10px;box-shadow:0 3px 0 var(--ink)}
 </style>
 </head>
 <body>
@@ -143,7 +182,7 @@ button:disabled{opacity:.4;cursor:default}
   <button id="bTts" type="button">読み上げ ON</button>
   <button id="bTime" type="button">時間 ON</button>
  </header>
- <div class="screen" id="screen"><canvas id="cv" width="320" height="180"></canvas><div id="ov"></div></div>
+ <div class="screen" id="screen"><canvas id="cv" width="1280" height="720"></canvas><div id="ov"></div></div>
  <section class="win" aria-live="polite"><div id="msg">よみこみ中…</div><div id="acts"></div></section>
 </main>
 <div class="zk" id="zukan" hidden><div class="in">
