@@ -1315,16 +1315,6 @@ async function moveSave() {
 
 // ---------- ⑦ スマホ：スワイプで 歩く・十字ボタンを おしっぱなし ----------
 let swipe0 = null;
-cv.addEventListener('touchstart', e => { if (scene === 'map' && e.touches.length === 1) swipe0 = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
-cv.addEventListener('touchend', e => {
-  if (!swipe0 || scene !== 'map' || walking) return; const t = e.changedTouches[0], dx = t.clientX - swipe0[0], dy = t.clientY - swipe0[1]; swipe0 = null;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 30) return;
-  e.preventDefault(); swipeT = performance.now();
-  const d = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
-  const path = []; let x = pos.x, y = pos.y;
-  for (let i = 0; i < 6; i++) { x += d[0]; y += d[1]; const tt = tileAt(x, y); if (tt === 2 || tt === 4 || tt === 5) break; path.push([x, y]); if (npcAt(x, y) || chestAt(x, y) >= 0 || spotIndex(x, y) >= 0 || (x === VILLAGE[0] && y === VILLAGE[1])) break; }
-  if (path.length) walkPath(path);
-}, { passive: false });
 let swipeT = 0, padTimer = null;
 function padHold(b) {
   const d = b.dataset.d.split(',').map(Number);
@@ -1407,14 +1397,22 @@ async function walkPath(path) {
   }
   walking = false; walkQueue = [];
 }
-cv.addEventListener('click', e => {
-  if (scene !== 'map' || !$('zukan').hidden || performance.now() - swipeT < 500) return;
+// マップは おしたら すぐ 歩きだす。おしたまま 指（マウス）を 動かすと、その マスへ むかって 歩きつづける
+let pressing = false, pressTile = '';
+function goToward(e, first) {
   const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
-  let tx = Math.floor(x / TS), ty = Math.floor((y - MY) / TS);
+  const tx = Math.floor(x / TS), ty = Math.floor((y - MY) / TS), k = tx + ',' + ty;
+  if (!first && k === pressTile) return; pressTile = k;
   if (tx === EAST[0] && ty === EAST[1] && pos.x === EAST[0] && pos.y === EAST[1]) return walkPath([[EAST[0] + 1, EAST[1]]]);
   if (tx === WEST[0] && ty === WEST[1] && pos.x === WEST[0] && pos.y === WEST[1]) return walkPath([[WEST[0] - 1, WEST[1]]]);
-  const p = pathTo(tx, ty); if (p && p.length) { sfx('sel'); walkPath(p); }
+  const p = pathTo(tx, ty); if (p && p.length) { if (first) sfx('sel'); walkPath(p); }
+}
+cv.addEventListener('pointerdown', e => {
+  if (scene !== 'map' || !$('zukan').hidden) return;
+  e.preventDefault(); pressing = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} goToward(e, true);
 });
+cv.addEventListener('pointermove', e => { if (pressing && scene === 'map') goToward(e); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(ev, () => { pressing = false; });
 addEventListener('keydown', e => {
   if (scene !== 'map' || !$('zukan').hidden || e.target.closest?.('input,textarea')) return;
   const d = KEYDIR[e.key];
