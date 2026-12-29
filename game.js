@@ -490,7 +490,7 @@ async function gainExp(n) {
 }
 
 // ---------- ゲームの流れ ----------
-let miss = 0, stage = 0, got = [];
+let miss = 0, stage = 0, got = [], stageWords = [];
 const maxOpen = () => { let s = 0; while (save.cleared[s] > 0 && s < STAGES.length - 1) s++; return s; };
 function distractors(word, n) {
   const v = isVerb(word.w), used = new Set([word.m]), out = [];
@@ -598,45 +598,21 @@ async function enemyTurn(E) {
   }
   return true;
 }
-// コマンド（たたかう・じゅもん・どうぐ・にげる）。'fight' | 'flee' | 'used'
+// 戦いの 手番（コマンドは なし。なかまと どうぐは 自動）
 async function command(E, q) {
-  while (true) {
-    msgEl.innerHTML = `${esc(E.name)}　どうする？`;
-    acts.innerHTML = `<div class="cmd"><button type="button" data-c="fight">たたかう</button><button type="button" data-c="spell">じゅもん</button><button type="button" data-c="item">どうぐ</button><button type="button" data-c="flee">にげる</button></div>`;
-    const bs = [...acts.querySelectorAll('button')]; bs[0].focus({ preventScroll: true });
-    const c = await new Promise(r => { bs.forEach(b => b.onclick = () => { sfx('sel'); r(b.dataset.c); }); keyHook = e => { const m = { 1: 'fight', 2: 'spell', 3: 'item', 4: 'flee' }[e.key]; if (m) { keyHook = null; r(m); } }; });
-    keyHook = null;
-    if (c === 'fight' || c === 'flee') return c;
-    if (c === 'spell') {
-      const sp = [{ id: 'power', name: 'カエル：ちからため', mp: 2, desc: 'つぎの こうげきが 2ばい' }]
-        .concat(party().map(a => ({ id: a.id, name: `${a.name}：${a.label}`, mp: a.mp, desc: a.desc, al: a })));
-      msgEl.innerHTML = `じゅもん　MP ${mp}/${MAXM}`;
-      const forget = fx.forget;
-      const i = await buttons(sp.map(s => `${esc(s.name)}（MP${s.mp}）<small>${esc(s.desc)}${s.id === 'tori' && forget ? '　※わすれのじゅもんで つかえない' : ''}</small>`).concat(['もどる']), 'skills');
-      if (i === sp.length) continue;
-      const s = sp[i];
-      if (mp < s.mp) { sfx('miss'); await say('MPが たりない！'); await sleep(500); continue; }
-      if (s.id === 'tori' && forget) { sfx('miss'); await say('わすれの じゅもんで ヒントが ふうじられている！'); await sleep(500); continue; }
-      mp -= s.mp; hud(); store();
-      if (s.al) await allyHop(s.al);
-      if (s.id === 'power') { fx.power = true; sfx('card'); await say('カエルは ちからを ためた！　つぎの こうげきが 2ばいに なる。'); }
-      if (s.id === 'upa') { sfx('card'); burst(hero.x, GY - 16, ['#7dff9b', '#ffffff', '#ffb3c7'], 16); const d = Math.round(MAXH * .45); heal(d); await say(`ウーパーの いやし！　HPが ${d} かいふくした。`); }
-      if (s.id === 'megane') { fx.gone = true; sfx('appear'); await say('メガネザルが 大きな目で 見ぬいた！　つぎの問題は まちがいが 2つ きえる。'); }
-      if (s.id === 'tori') { fx.hint = true; sfx('card'); await say('とりが ヒントを はこんできた！　つぎの問題で 訳が 見える。'); }
-      await sleep(400); return 'used';
-    }
-    if (c === 'item') {
-      const it = [['yaku', 'やくそう', 'HPを 30 かいふく'], ['ishi', 'ひかりの石', 'つぎの こたえが 光る']].filter(x => me.items[x[0]] > 0);
-      if (!it.length) { sfx('miss'); await say('どうぐを なにも もっていない。（もぐらの店で 買える）'); await sleep(600); continue; }
-      msgEl.innerHTML = 'どうぐ';
-      const i = await buttons(it.map(x => `${x[1]} ×${me.items[x[0]]}<small>${x[2]}</small>`).concat(['もどる']), 'skills');
-      if (i === it.length) continue;
-      const k = it[i][0]; me.items[k]--;
-      if (k === 'yaku') { sfx('card'); heal(30); await say('やくそうを つかった！　HPが 30 かいふくした。'); }
-      if (k === 'ishi') { fx.glow = true; sfx('card'); await say('ひかりの石が かがやいた！'); }
-      store(); await sleep(400); return 'used';
-    }
+  // コマンドは なし（テンポ優先）。ピンチや まちがいの あとは、なかまと どうぐが 自動で 手伝う
+  const al = id => party().find(a => a.id === id);
+  if (hearts <= MAXH * .35) {
+    if (al('upa') && mp >= 3) { mp -= 3; hud(); await allyHop(al('upa')); sfx('card'); burst(hero.x, GY - 16, ['#7dff9b', '#ffffff', '#ffb3c7'], 16); const d = Math.round(MAXH * .45); heal(d); await say(`ウーパーの いやし！　HPが ${d} かいふくした。`); await sleep(350); }
+    else if (me.items.yaku > 0) { me.items.yaku--; sfx('card'); heal(30); store(); await say('ピンチ！　やくそうを つかった。HPが 30 かいふくした。'); await sleep(350); }
   }
+  if (E.tried && !E.lastOk) {
+    if (al('megane') && mp >= 2) { mp -= 2; hud(); await allyHop(al('megane')); fx.gone = true; sfx('appear'); await say('メガネザルが 見ぬいた！　まちがいが 2つ きえる。'); await sleep(300); }
+    else if (al('tori') && mp >= 1 && !fx.forget) { mp -= 1; hud(); await allyHop(al('tori')); fx.hint = true; sfx('card'); await say('とりが ヒントを はこんできた！'); await sleep(300); }
+    else if (me.items.ishi > 0) { me.items.ishi--; fx.glow = true; store(); sfx('card'); await say('ひかりの石が かがやいた！'); await sleep(300); }
+  }
+  E.tried = true; store();
+  return 'fight';
 }
 // まもの1体との戦い。true=たおした false=やられた 'fled'=にげた
 async function encounter(word, i, n, field) {
@@ -745,13 +721,15 @@ async function startStage(s) {
   hero.vis = true; hero.dx = 0; hero.dy = 0; foe.vis = false; amb.length = 0; parts.length = 0; acts.innerHTML = ''; clearOv(); hud(); bgm(fieldSong());
   await say(`ステージ ${s + 1}　${esc(AREAS[area].name)}`);
   await sleep(300);
-  const ws = shuffle(STAGES[s].slice());
+  // そのエリアの 単語ぜんぶから、毎回 ちがう 組み合わせを えらぶ
+  stageWords = shuffle(stagesIn(area).flatMap(x => STAGES[x])).slice(0, STAGES[s].length);
+  const ws = stageWords.slice();
   for (let i = 0; i < ws.length; i++) {
     const r = await encounter(ws[i], i, ws.length);
     if (r === false) return defeat();
     if (r === 'fled') { ws.push(ws[i]); ws.splice(i, 1); i--; }
   }
-  if (!await bossFight(STAGES[s])) return defeat();
+  if (!await bossFight(stageWords)) return defeat();
   return clearStage();
 }
 async function clearStage() {
@@ -767,7 +745,7 @@ async function clearStage() {
   if (stagesIn(area).at(-1) === stage && !ST().end[area]) { await say('ステージクリア！'); await sleep(700); await storyEnd(); }
   await say('ステージクリア！　コイン +5　ひとやすみして HPと MPが すこし もどった。' + joined.map(a => `　${esc(a.name)}が なかまになった！（じゅもん「${esc(a.label)}」）`).join(''));
   acts.innerHTML = `<div class="res">${[1, 2, 3].map(i => `<img alt="" src="${i <= stars ? starOn : starOff}">`).join('')}</div>` +
-    `<div class="got">${STAGES[stage].map(w => `<span>${ko(w.w)}${esc(w.m)}</span>`).join('')}</div><div class="row" id="rb"></div>`;
+    `<div class="got">${(stageWords.length ? stageWords : STAGES[stage]).map(w => `<span>${ko(w.w)}${esc(w.m)}</span>`).join('')}</div><div class="row" id="rb"></div>`;
   const nx = stage + 1 < STAGES.length;
   const rb = $('rb');
   const list = [nx ? 'つぎのステージへ' : null, 'マップへ', 'もういちど'].filter(Boolean);
@@ -910,14 +888,14 @@ async function tutorial(again) {
   // 2. 戦う
   await cutscene([U('じょうず！　草むらを 歩くと、ときどき まものが 出るよ。'), U('れんしゅうしてみよう！')]);
   scene = 'battle'; hero.vis = true; foe.vis = false; clearOv(); hud(); bgm(fieldSong()); fx = {};
-  await cutscene([U('まものは ことばの ふだを 持っている。「たたかう」を えらぶと 問題が 出るよ。'), U('正しい 意味を えらぶと こうげき！　まちがえたり 時間ぎれだと、まものに こうげきされる。'), U('問題の 上の バーが のこり時間。上の「時間」ボタンで けすことも できるよ。')]);
+  await cutscene([U('まものは ことばの ふだを 持っている。まものが 出ると すぐ 問題が 出るよ。'), U('正しい 意味を えらぶと こうげき！　まちがえたり 時間ぎれだと、まものに こうげきされる。'), U('問題の 上の バーが のこり時間。上の「時間」ボタンで けすことも できるよ。')]);
   scene = 'battle'; foe.vis = false; clearOv();
   const r = await encounter(pick(STAGES[0]), 0, 1, true);
   if (r === false) { hearts = MAXH; mp = MAXM; }
   // 3. そのほか
   await cutscene([U(r === true ? 'やったね！　たおした まものは カードに なるよ。' : 'だいじょうぶ、何度でも ちょうせん できるよ。'),
     U('ボスには、例文の 空欄に 合う カードを 出して たたかう。まものの ことばを おぼえておこう。'),
-    U('「じゅもん」は MPを つかう わざ。わたしの「いやし」で HPを かいふく できるよ。'),
+    U('HPが へると、わたしが MPを つかって じどうで かいふく するよ。まちがえた あとは、なかまが ヒントを くれることも。'),
     U('けいけんちが たまると レベルアップ。村の 店で ぶきや ぼうぐも 買えるよ。'),
     U('村には 宿屋・店・ずかん・ミッションの けいじばん・せかいの石碑（世界レベル）が あるよ。'),
     U('マップで「！」が 出ている 人には 話しかけてね。ストーリーが すすむよ。'),
