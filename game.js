@@ -705,7 +705,7 @@ async function enemyTurn(E) {
   }
   for (let i = 0; i < times; i++) {
     await foeAttack();
-    const d = Math.max(1, Math.round((E.atk * mult - defOf() / 2) * rnd(.8, 1.2)));
+    const d = Math.max(1, Math.round((E.atk * mult * (area === 0 && !ura ? .5 : 1) - defOf() / 2) * rnd(.8, 1.2)));
     hurt(d);
     await say(`${esc(E.name)}の こうげき！　カエルは ${d}の ダメージを うけた。`); await sleep(350);
     if (hearts <= 0) return false;
@@ -730,10 +730,12 @@ async function command(E, q) {
 }
 // まもの1体との戦い。true=たおした false=やられた 'fled'=にげた
 async function encounter(word, i, n, field) {
-  acts.innerHTML = ''; await foeIn(false); tagAt(word.w);
+  const rq0 = (save.rv || {})[word.w], revIn = rq0 && rq0.rq != null && rq0.rq <= (save.qn || 0); // 逆向きの 復習：答えの 韓国語は かくす
+  const fw = revIn ? esc(word.m) : ko(word.w);
+  acts.innerHTML = ''; await foeIn(false); tagAt(revIn ? '？' : word.w);
   const E = makeFoe(false); E.max = E.hp;
-  await say(field ? `${esc(E.name)}が「${ko(word.w)}」の ふだを持って とびだしてきた！` : `まもの ${i + 1}/${n}：${esc(E.name)}が「${ko(word.w)}」の ふだを持って あらわれた！`);
-  speak(word.w); await sleep(300);
+  await say((field ? `${esc(E.name)}が「${fw}」の ふだを持って とびだしてきた！` : `まもの ${i + 1}/${n}：${esc(E.name)}が「${fw}」の ふだを持って あらわれた！`) + (revIn ? '<span class="tr">前に 正解した ことばの ふくしゅう！</span>' : ''));
+  if (!revIn) speak(word.w); await sleep(300);
   let first = true, round = 0;
   if (Math.random() < .2) { await say(`${esc(E.name)}は いきなり おそいかかってきた！`); if (!await enemyTurn(E)) return false; }
   while (true) {
@@ -743,7 +745,9 @@ async function encounter(word, i, n, field) {
       if (Math.random() < .6) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say(field ? 'うまく にげきれた！' : 'うまく にげきれた！　でも この ふだの まものは あとで また あらわれる。'); await sleep(500); return 'fled'; }
       await say('しかし まわりこまれてしまった！'); await sleep(300);
     } else if (c === 'fight') {
-      const ok = await quizWord(word, round++ % 3);
+      const rr0 = (save.rv || {})[word.w], revNow = round === 0 && rr0 && rr0.rq != null && rr0.rq <= (save.qn || 0);
+      const ok = await quizWord(word, revNow ? 1 : (round % 2 ? 2 : 0)); round++; if (revNow) tagAt(word.w);
+      { const r = (save.rv || {})[word.w]; if (r) { if (revNow) delete r.rq; else if (ok && r.rq == null && !r.rd) { r.rq = (save.qn || 0) + 6; r.rd = 1; } } }
       E.lastOk = ok;
       if (ok) {
         await heroHit(E);
@@ -836,7 +840,7 @@ async function startStage(s) {
   await say(`ステージ ${s + 1}　${esc(AREAS[area].name)}`);
   await sleep(300);
   // そのエリアの 単語ぜんぶから、毎回 ちがう 組み合わせを えらぶ
-  stageWords = shuffle(pickStageWords(stagesIn(area).flatMap(x => STAGES[x]), STAGES[s].length));
+  stageWords = pickStageWords(stagesIn(area).flatMap(x => STAGES[x]), STAGES[s].length); // 復習の ことばから 先に
   const ws = stageWords.slice();
   for (let i = 0; i < ws.length; i++) {
     const r = await encounter(ws[i], i, ws.length);
@@ -1039,12 +1043,12 @@ function noteWord(w, ok) {
 function pickStageWords(pool, n) {
   const qn = save.qn || 0, rv = save.rv || {}, seen = new Set();
   const uniq = shuffle(pool).filter(w => !seen.has(w.w) && seen.add(w.w));
-  const rank = w => { const r = rv[w.w]; if (!r || r.due == null) return r ? 1.5 : 2; if (r.due <= qn) return r.b === 0 ? 0 : 1; return 3 + (r.due - qn) / 1000; };
+  const rank = w => { const r = rv[w.w]; if (r && r.rq != null && r.rq <= qn) return .5; if (!r || r.due == null) return r ? 1.5 : 2; if (r.due <= qn) return r.b === 0 ? 0 : 1; return 3 + (r.due - qn) / 1000; };
   return uniq.map(w => [rank(w) + Math.random() * .3, w]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
 }
 function reviewPick(pool) {
   const d = today(), rv = save.rv || {};
-  const qn = save.qn || 0; const score = w => { const r = rv[w.w], c = save.cards[w.w]; return (r && r.due != null ? (r.due <= qn ? (r.b === 0 ? 12 : 6) : -8) : 0) + (r ? r.x * 3 : 0) + Math.min(10, d - (r && r.t != null ? r.t : d - 10)) + (!c || c.lv < 2 ? 3 : 0) + Math.random() * 3; };
+  const qn = save.qn || 0; const score = w => { const r = rv[w.w], c = save.cards[w.w]; return (r && r.rq != null && r.rq <= qn ? 15 : 0) + (r && r.due != null ? (r.due <= qn ? (r.b === 0 ? 12 : 6) : -8) : 0) + (r ? r.x * 3 : 0) + Math.min(10, d - (r && r.t != null ? r.t : d - 10)) + (!c || c.lv < 2 ? 3 : 0) + Math.random() * 3; };
   let best = null, bs = -1; for (const w of pool) { const s = score(w); if (s > bs) { bs = s; best = w; } }
   return best;
 }
