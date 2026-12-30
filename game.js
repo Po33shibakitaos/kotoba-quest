@@ -18,7 +18,11 @@ function mkHi(w, h) { const c = mk(w * HI, h * HI), x = c.getContext('2d'); x.se
   }; }
 const ov = $('ov'), msgEl = $('msg'), acts = $('acts');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+// ゲームの とちゅうで やめる：上の「やめる」を おすと、待っている 入力・sleep が QUIT で 止まる
+const QUIT = { quit: 1 };
+let quitP = null, quitRej = null, quitHit = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms)).then(() => { if (quitHit) throw QUIT; });
+const Q = p => quitP ? Promise.race([p, quitP]) : p;
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pick = a => a[Math.random() * a.length | 0];
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -636,7 +640,7 @@ function say(html) {
   const nodes = []; const walk = n => n.childNodes.forEach(c => c.nodeType === 3 ? nodes.push([c, c.textContent]) : walk(c)); walk(msgEl);
   nodes.forEach(([n]) => n.textContent = '');
   let i = 0, k = 0;
-  return new Promise(res => {
+  return Q(new Promise(res => {
     const done = () => { clearInterval(typing); nodes.forEach(([n, s]) => n.textContent = s); typing = null; msgEl.onclick = null; res(); };
     msgEl.onclick = done;
     clearInterval(typing);
@@ -646,15 +650,15 @@ function say(html) {
       if (i % 3 === 0 && s[i - 1] !== ' ') sfx('step');
       if (i >= s.length) { k++; i = 0; }
     }, 22);
-  });
+  }));
 }
 function ko(s) { return `<span class="ko">${esc(s)}</span>`; }
 function buttons(list, cls = 'row') {
   acts.innerHTML = `<div class="${cls}">` + list.map((b, i) => `<button type="button" data-i="${i}">${b}</button>`).join('') + '</div>';
-  return new Promise(res => {
+  return Q(new Promise(res => {
     acts.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); res(+b.dataset.i); });
     acts.querySelector('button')?.focus({ preventScroll: true });
-  });
+  }));
 }
 function clearOv() { ov.innerHTML = ''; }
 function tagAt(text) {
@@ -735,7 +739,7 @@ let fx = {};
 const timerOn = () => me.timer !== false;
 // 選択肢をえらぶ。時間切れは -1
 function timedPick(btns, sec) {
-  return new Promise(r => {
+  return Q(new Promise(r => {
     let done = false, to = null;
     const fin = k => { if (done) return; done = true; clearTimeout(to); keyHook = null; acts.querySelector('.timer')?.classList.add('stop'); r(k); };
     btns.forEach((b, k) => b.onclick = () => { sfx('sel'); fin(k); });
@@ -744,7 +748,7 @@ function timedPick(btns, sec) {
       const bar = document.createElement('div'); bar.className = 'timer'; bar.innerHTML = `<i style="animation-duration:${sec}s"></i>`; acts.prepend(bar);
       to = setTimeout(() => fin(-1), sec * 1000);
     }
-  });
+  }));
 }
 // コンボ：つづけて 正解すると こうげきが 強くなる（まちがえると 0に もどる）
 let combo = 0, mpCount = 0, quizFlee = null;
@@ -938,7 +942,7 @@ async function bossFight(words) {
         const ok2 = await reorderOnce(q, reorderToks(q)); fx.forget = false;
         if (ok2 === 'flee') { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ボスから にげだした…'); await sleep(500); return 'leave'; }
         if (ok2) { ok = true; E.lastOk = true; dailyHit(); combo++; mpTick(); if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
-        else { miss++; combo = 0; sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); }
+        else { miss++; combo = 0; if (!q.free) noteWord(q.w, false); sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); }
       }
       else if (c === 'fight') {
         const gone = new Set(fx.gone ? shuffle(H.filter(x => !right(x))).slice(0, 2) : []), hint = fx.hint && !fx.forget, glow = fx.glow;
@@ -965,7 +969,7 @@ async function bossFight(words) {
           const left = qs.length - qi, d = Math.ceil(E.hp / left);
           await heroHit(E, d, save.cards[H[k].w]?.lv === 2);
         } else {
-          miss++; combo = 0; if (k >= 0) btns[k].classList.add('shake'); sfx('miss');
+          miss++; combo = 0; if (!q.free) noteWord(q.w, false); if (k >= 0) btns[k].classList.add('shake'); sfx('miss');
           const cc = H[k];
           await say(k < 0 ? '時間ぎれ！　こうげきは とどかなかった。' : cc.m ? `${ko(cc.w)}（${esc(cc.m)}）は 合わない…` : `${ko(cc.w)} は 合わない…`);
           await sleep(500);
@@ -1117,7 +1121,7 @@ async function talkNpc(id) {
   }
   await say(`<b>${esc(name)}</b>「${line}」`); await sleep(500);
   const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]);
-  const ok = await quizWord(pick(pool.length ? pool : STAGES[0]), 0);
+  const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[0]), 0);
   if (!ok) { await say(`<b>${esc(name)}</b>「うーん、ちがうみたい。また 話しかけてね。」`); await buttons(['▶ もどる']); return renderMap(); }
   sfx('card'); ST().talk[a + '-' + id] = 1; store();
   await say(`<b>${esc(name)}</b>「${thanks}」`); await buttons(['▶ もどる']);
@@ -1204,11 +1208,11 @@ function pickStageWords(pool, n) {
   const rank = w => { const r = rv[w.w]; if (r && r.rq != null && r.rq <= qn) return .5; if (!r || r.due == null) return r ? 1.5 : 2; if (r.due <= qn) return r.b === 0 ? 0 : 1; return 3 + (r.due - qn) / 1000; };
   return uniq.map(w => [rank(w) + Math.random() * .3, w]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
 }
+// 1問だけ えらぶ（草むら・つり・宝箱・村人など）。ステージと 同じ ならび（まちがえた→まだ→時期が来た）で、さっき 出した ことばは さける
 function reviewPick(pool) {
-  const d = today(), rv = save.rv || {};
-  const qn = save.qn || 0; const score = w => { const r = rv[w.w], c = save.cards[w.w]; return (r && r.rq != null && r.rq <= qn ? 15 : 0) + (r && r.due != null ? (r.due <= qn ? (r.b === 0 ? 12 : 6) : -8) : 0) + (r ? r.x * 3 : 0) + Math.min(10, d - (r && r.t != null ? r.t : d - 10)) + (!c || c.lv < 2 ? 3 : 0) + Math.random() * 3; };
-  let best = null, bs = -1; for (const w of pool) { const s = score(w); if (s > bs) { bs = s; best = w; } }
-  return best;
+  const qn = save.qn || 0, rv = save.rv || {};
+  const fresh = pool.filter(w => { const r = rv[w.w]; return !r || r.last == null || qn - r.last >= 6 || (r.rq != null && r.rq <= qn); });
+  return pickStageWords(fresh.length ? fresh : pool, 1)[0] || pick(pool);
 }
 // ---------- ⑤ 毎日の目標と 連続記録 ----------
 const DAILY_N = 10;
@@ -1277,7 +1281,7 @@ async function openChest(i) {
   scene = 'map';
   await say(c.hidden ? 'ひみつの 宝箱だ！　ことばの かぎが かかっている。' : '宝箱だ！　ことばの かぎが かかっている。'); await sleep(400);
   const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]);
-  const ok = await quizWord(pick(pool.length ? pool : STAGES[0]), 1);
+  const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[0]), 1);
   if (!ok) { await say('かぎが あかない…　また ちょうせんしてね。'); await buttons(['マップにもどる']); return renderMap(); }
   me.chest = me.chest || {}; me.chest[a + '-' + i] = 1; sfx('win');
   if (c.hidden) {
@@ -1330,7 +1334,8 @@ async function bossPhase2(E) {
 }
 // 並べかえ（2か所で 使う）：タップで 下に つなげる・ドラッグで すきな 場所に 入れる／入れかえる・上の カードを タップで もどす
 let reorderFlee = false;
-async function reorderPick(toks, label, sep, hintText) {
+async function reorderPick(toks, label, sep, hintText) { return Q(reorderPick0(toks, label, sep, hintText)); }
+async function reorderPick0(toks, label, sep, hintText) {
   let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k) && toks.length > 1) pool.reverse();
   const built = [];
   return await new Promise(res => {
@@ -1444,11 +1449,11 @@ function drawFish(t) {
 async function cardMatch() {
   const owned = Object.keys(save.cards).filter(w => byW[w]).map(w => byW[w]);
   let src = owned.length >= 6 ? owned : STAGES.slice(0, maxOpen() + 1).flat(); if (src.length < 6) src = WORDS.slice(0, 12);
-  const six = shuffle(src.slice()).slice(0, 6);
+  const six = shuffle(pickStageWords(src, 6));
   const tiles = shuffle(six.flatMap((w, i) => [{ i, t: w.w, ko: 1 }, { i, t: w.m }]));
   let turns = 0, open = [], done = new Set();
   msgEl.innerHTML = 'カードあわせ<span class="tr">ことばと 意味の ペアを 見つけよう。少ない 回数ほど ほうびが ふえる。</span>';
-  await new Promise(res => {
+  await Q(new Promise(res => {
     const draw = () => {
       acts.innerHTML = '<div class="mgrid">' + tiles.map((x, k) => `<button type="button" data-k="${k}" class="${done.has(x.i) ? 'good' : ''}"${done.has(x.i) ? ' disabled' : ''}>${done.has(x.i) || open.includes(k) ? `<span class="${x.ko ? 'ko' : ''}">${esc(x.t)}</span>` : '？'}</button>`).join('') + `</div><p class="help">めくった 回数：${turns}</p>`;
       acts.querySelectorAll('.mgrid button').forEach(b => b.onclick = async () => {
@@ -1462,7 +1467,7 @@ async function cardMatch() {
       });
     };
     draw();
-  });
+  }));
   me.cnt.match = (me.cnt.match || 0) + 1; const coins = Math.max(3, 24 - turns * 2); me.coins = (me.coins || 0) + coins; store(); hud(); sfx('win');
   await say(`ぜんぶ そろった！　${turns}回で クリア。コイン +${coins}`); await buttons(['村にもどる']);
   return goVil();
@@ -1472,7 +1477,7 @@ async function cardMatch() {
 let ura = 0;
 async function uraBoss() {
   const owned = Object.keys(save.cards).filter(w => byW[w] && !byW[w].free).map(w => byW[w]);
-  const words = shuffle((owned.length >= 8 ? owned : WORDS.filter(w => !w.free)).slice()).slice(0, 8);
+  const words = shuffle(pickStageWords(owned.length >= 8 ? owned : WORDS.filter(w => !w.free), 8));
   if (words.length < 3) { await say('かげの塔の とびらは かたく とざされている…'); await buttons(['村にもどる']); return goVil(); }
   await cutscene([[null, '', 'かげの塔。いちばん 上に、黒い かげが まっている。'], ['aiai', 'かげのアイアイ', 'わたしは アイアイの まよいから 生まれた かげ…　おまえの ことば、ためさせて もらう！']]);
   scene = 'battle'; hero.vis = true; hero.dx = 0; hero.dy = 0; foe.vis = false; amb.length = 0; parts.length = 0; clearOv(); hud(); fx = {}; miss = 0;
@@ -1725,12 +1730,12 @@ async function villageGo(k) {
   if (k === 'kigae') return kigae();
   if (k === 'room') return myRoom();
   if (k === 'req') return errands();
-  if (k === 'fish') return fishing();
-  if (k === 'match') return cardMatch();
+  if (k === 'fish') return playGame(fishing, goVil);
+  if (k === 'match') return playGame(cardMatch, goVil);
   if (k === 'ura') return uraBoss();
   if (k === 'hard') return hardMode();
   if (k === 'tut') { [pos.x, pos.y] = VILLAGE; await tutorial(true); return village(); }
-  if (k === 'dun') return dungeonList(); if (k === 'yat') return yatai();
+  if (k === 'dun') return dungeonList(); if (k === 'yat') return playGame(yatai, home);
   return village();
 }
 
@@ -1808,7 +1813,7 @@ async function title() {
     msgEl.innerHTML = `${esc(D.langName)}は 屋台だけ。おつかいメモどおりに ${esc(D.langName)}で ちゅうもんしよう。<span class="tr">ちゅうもん せいこう ${me.yatai || 0}回</span>`;
     const j = await buttons([`${esc((window.WQ_YATAI || {}).stall || '屋台')}へ行く`, `言語・級をかえる（いまは ${esc(D.langName)}）`]);
     audio();
-    return j === 0 ? yatai() : pickLang();
+    return j === 0 ? playGame(yatai, title) : pickLang();
   }
   const i = await buttons([Object.keys(save.cards).length ? 'つづきから' : 'ぼうけんに出る', 'ずかん', `言語・世界レベルをかえる（いまは ${esc(D.langName)} ${esc(lvName(D))}）`, 'セーブの ひっこし']);
   audio();
@@ -1917,6 +1922,9 @@ async function inn() {
     await sleep(600); hearts = MAXH; mp = MAXM; store(); hud(); sfx('card');
     await say('ぐっすり ねむった。HPと MPが ぜんぶ もどった！'); await buttons(['村にもどる']); return goVil();
   }
+  return playGame(innReview, goVil);
+}
+async function innReview() {
   const weak = shuffle(Object.keys(save.cards).filter(w => save.cards[w].lv < 2 && byW[w]).map(w => byW[w])).slice(0, 5);
   if (!weak.length) { await say(Object.keys(save.cards).length ? 'いぬ「★のカードばかりだね。ゆっくり休んでいって。」' : 'いぬ「まだカードがないね。ぼうけんに 出てから おいで。」'); await buttons(['村にもどる']); return goVil(); }
   await say(`いぬ「おつかれ。うろ覚えのカードが ${weak.length}まい あるよ。いっしょに ふりかえろう。」`);
@@ -1925,6 +1933,7 @@ async function inn() {
     await say(`「${ko(w.w)}」の意味は？`); speak(w.w);
     const opts = shuffle([[w.w, w.m], ...distractors(w, 3)]);
     const k = await buttons(opts.map((o, j) => `<kbd>${j + 1}</kbd>${esc(o[1])}`), 'choices');
+    noteWord(w.w, opts[k][0] === w.w);
     if (opts[k][0] === w.w) { ok++; save.cards[w.w].lv = 2; me.coins = (me.coins || 0) + 1; store(); hud(); sfx('card'); await say(`せいかい！「${ko(w.w)}」＝${esc(w.m)}　★になった。コイン +1`); }
     else { sfx('miss'); await say(`おしい！「${ko(w.w)}」は「${esc(w.m)}」だよ。`); }
     await sleep(700);
@@ -1953,7 +1962,7 @@ async function dungeonList() {
   const ds = save.dun || {};
   const i = await buttons(STORY.map((st, k) => `<span class="ko">${esc(st.title)}</span>　${esc(st.tj)}　${'★'.repeat(ds[k] || 0)}`).concat(['村にもどる']), 'dlist');
   if (i === STORY.length) return goVil();
-  return dungeon(i);
+  return playGame(() => dungeon(i), dungeonList);
 }
 async function dGuard(w, i, n) {
   foe.id = pick(['budou', 'yonin', 'karasu', 'shiro', 'ebi', 'kani', 'ninja']); [foe.s, foe.w] = SPR[foe.id]; foe.sc = 1; foe.boss = false; foe.vis = true; foe.dx = 0;
@@ -1983,7 +1992,7 @@ async function dungeon(di) {
     while (true) {
       acts.innerHTML = `<div class="spell ko story"><span class="lab">石版（${f + 1}/${st.floors.length}）${f === 0 ? '　' + esc(st.title) : ''}</span>${hl(fl.ko, fl.words.map(w => w.f))}${tr ? `<span class="tr">${esc(fl.ja)}</span>` : ''}</div><div class="row"><button type="button" data-a="go">読んだ！ 先へ</button><button type="button" data-a="tr">${tr ? '訳をかくす' : '訳を見る'}</button><button type="button" data-a="sp">読み上げ</button></div>`;
       acts.querySelector('button').focus({ preventScroll: true });
-      const a = await new Promise(r => acts.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); r(b.dataset.a); }));
+      const a = await Q(new Promise(r => acts.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); r(b.dataset.a); })));
       if (a === 'tr') { tr = !tr; continue; } if (a === 'sp') { speak(fl.ko); continue; } break;
     }
     dprop.tablet = false;
@@ -1999,7 +2008,7 @@ async function dungeon(di) {
         const box = document.createElement('div'); box.className = 'choices'; acts.appendChild(box);
         box.innerHTML = opts.map((o, j) => `<button type="button" data-j="${j}" class="ko">${esc(o)}</button>`).join('');
         box.querySelector('button').focus({ preventScroll: true });
-        const j = await new Promise(r => box.querySelectorAll('button').forEach(bt => bt.onclick = () => { sfx('sel'); r(+bt.dataset.j); }));
+        const j = await Q(new Promise(r => box.querySelectorAll('button').forEach(bt => bt.onclick = () => { sfx('sel'); r(+bt.dataset.j); })));
         if (opts[j] === fl.door.a) {
           acts.querySelector('.blank').outerHTML = `<span class="blank fill">${esc(fl.door.a)}</span>`; speak(fl.door.s.replace('＿＿', fl.door.a));
           sfx('card'); await anim(700, p => dprop.open = p); await say('とびらが ひらいた！'); await sleep(600);
@@ -2021,7 +2030,7 @@ async function dungeon(di) {
         acts.innerHTML = `<div class="spell ko"><span class="lab">宝箱のしつもん</span>${esc(q.s)}${jp ? `<span class="tr">${esc(q.sj)}</span>` : ''}</div>`;
         const box = document.createElement('div'); box.className = 'choices'; acts.appendChild(box);
         box.innerHTML = opts.map((o, j) => `<button type="button" data-j="${j}"><span class="ko">${esc(o[0])}</span>${jp ? `<small class="oj">${esc(o[1])}</small>` : ''}</button>`).join('') + `<button type="button" data-j="jp">${jp ? '日本語をかくす' : '日本語も見る'}</button>`;
-        const j = await new Promise(r => box.querySelectorAll('button').forEach(bt => bt.onclick = () => { sfx('sel'); r(bt.dataset.j); }));
+        const j = await Q(new Promise(r => box.querySelectorAll('button').forEach(bt => bt.onclick = () => { sfx('sel'); r(bt.dataset.j); })));
         if (j === 'jp') { jp = !jp; continue; }
         if (opts[+j][2]) { dprop.chest = 'open'; sfx('win'); me.coins = (me.coins || 0) + 3; store(); hud(); burst(236, GY - 20, ['#ffd23f', '#fff', '#ffe9a0'], 24); await say(`宝箱が あいた！　コイン +3　（${esc(q.oj[0])}）`); await sleep(900); break; }
         dprop.chest = 'mimic'; sfx('dmg'); shakeT = 10; hero.flash = performance.now() + 400; hurt(Math.ceil(MAXH * .18)); dmiss++; combo = 0;
@@ -2063,7 +2072,7 @@ async function dungeon(di) {
   acts.innerHTML = `<div class="res">${[1, 2, 3].map(i => `<img alt="" src="${i <= stars ? starOn : starOff}">`).join('')}</div><div class="got">${st.floors.flatMap(f => f.words).map(w => `<span>${ko(w.w)}${esc(w.m)}</span>`).join('')}</div>`;
   const box = document.createElement('div'); box.className = 'row'; acts.appendChild(box);
   box.innerHTML = '<button type="button">ダンジョンのいりぐちへ</button>'; box.querySelector('button').focus({ preventScroll: true });
-  await new Promise(r => box.querySelector('button').onclick = r); sfx('sel');
+  await Q(new Promise(r => box.querySelector('button').onclick = r)); sfx('sel');
   return dungeonList();
 }
 async function dDefeat(di) {
@@ -2150,13 +2159,13 @@ async function yatai() {
   const memoHTML = () => `<div class="memo"><b>おつかいメモ</b>${memo.map(m => `<span>${esc(m)}</span>`).join('')}</div>`;
   await say(`${esc(YT.stall)}に やってきた。メモのとおりに ${esc(D.langName)}で ちゅうもんしよう。`);
   acts.innerHTML = memoHTML() + '<div class="row"><button type="button">ちゅうもんする</button></div>';
-  await new Promise(r => acts.querySelector('button').onclick = r); sfx('sel');
+  await Q(new Promise(r => acts.querySelector('button').onclick = r)); sfx('sel');
   async function choose(opts, right, onWrong) { // opts: [{k,j?,note?}]
     while (true) {
       acts.innerHTML = memoHTML(); const box = document.createElement('div'); box.className = 'choices'; acts.appendChild(box);
       box.innerHTML = opts.map((o, j) => `<button type="button" data-j="${j}"><kbd>${j + 1}</kbd><span class="${o.ja ? '' : 'ko'}">${esc(o.k)}</span></button>`).join('');
       box.querySelector('button').focus({ preventScroll: true });
-      const j = await new Promise(r => box.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); r(+b.dataset.j); }));
+      const j = await Q(new Promise(r => box.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); r(+b.dataset.j); })));
       if (opts[j] === right) { if (!right.ja) speak(right.k); else { used.push({ k: right.price, j: right.k }); sfx('card'); return; } used.push(right); sfx('card'); return; }
       miss++; combo = 0; sfx('miss'); shakeT = 4;
       await say(`${esc(YT.ownerName)}「${ko(YT.huh || '네?')}」　${esc(onWrong(opts[j]))}`); await sleep(900);
@@ -2201,8 +2210,15 @@ async function yatai() {
   const box = document.createElement('div'); box.className = 'row'; acts.appendChild(box);
   box.innerHTML = `<button type="button" data-i="0">もう一度ちゅうもんする</button><button type="button" data-i="1">${D.yataiOnly ? 'タイトルにもどる' : '村にもどる'}</button>`;
   box.querySelector('button').focus({ preventScroll: true });
-  const i = await new Promise(r => box.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); r(+b.dataset.i); }));
+  const i = await Q(new Promise(r => box.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); r(+b.dataset.i); })));
   return i === 0 ? yatai() : home();
+}
+async function playGame(fn, back) {
+  if (quitP) return fn();
+  quitHit = false; quitP = new Promise((_, rej) => quitRej = rej); quitP.catch(() => {}); $('bQuit').hidden = false;
+  const stop = () => { quitP = quitRej = null; quitHit = false; $('bQuit').hidden = true; };
+  try { const r = await fn(); stop(); return r; }
+  catch (e) { stop(); if (e !== QUIT) throw e; keyHook = null; fishState.bite = 0; hero.dx = 0; foe.vis = false; clearOv(); parts.length = 0; sfx('hop'); toast('とちゅうで やめた'); return back(); }
 }
 function home() { return D.yataiOnly ? title() : goMap(); }
 async function goVil() { if (!(me.pos && me.pos.v)) me.pos = { a: me.pos ? me.pos.a : area, x: VILLAGE[0], y: VILLAGE[1], v: 1 }; return goMap(); }
@@ -2257,6 +2273,7 @@ $('bTitle').onclick = () => {
     store(); location.reload(); return;
   }
   sfx('sel'); held = null; walkQueue = []; townPos = null; title(); };
+$('bQuit').onclick = () => { if (!quitRej || quitHit) return; sfx('sel'); quitHit = true; clearInterval(typing); typing = null; msgEl.onclick = null; msgEl.textContent = 'やめています…'; acts.innerHTML = ''; quitRej(QUIT); };
 $('bMap').onclick = () => { sfx('sel'); if (scene !== 'battle' && scene !== 'dungeon') { if (scene === 'town' || (me.pos && me.pos.v)) { townPos = null; [pos.x, pos.y] = VILLAGE; pos.px = pos.py = 0; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1] }; store(); } goMap(null, 'map'); } };
 $('bSnd').onclick = () => { me.muted = !me.muted; audio(); if (master) master.gain.value = me.muted ? 0 : .5; store(); hud(); };
 $('bTts').onclick = () => { me.tts = !me.tts; store(); hud(); };
@@ -2570,7 +2587,7 @@ function leaveTown() { held = null; walkQueue = []; townPos = null; [pos.x, pos.
 async function townMove(dx, dy) {
   const nx = pos.x + dx, ny = pos.y + dy;
   if (ny >= MH) { leaveTown(); return false; }
-  const f = townF(nx, ny); if (f) { walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: townPos }; store(); await villageGo(f.k); return false; }
+  const f = townF(nx, ny); if (f) { walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: townPos }; store(); setTimeout(() => villageGo(f.k), 0); return false; }
   const t = tileAt(nx, ny); if (t === 2 || t === 4) { sfx('step'); return false; }
   sfx('step'); await stepTo(nx, ny);
   if (nx === TOWN.exit[0] && ny === TOWN.exit[1]) { leaveTown(); return false; }
