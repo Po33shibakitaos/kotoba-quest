@@ -1591,8 +1591,9 @@ async function arrive() {
 async function fieldFight() {
   const owned = Object.keys(save.cards).filter(w => byW[w]);
   const pool = owned.length ? owned.map(w => byW[w]) : stagesIn(area).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]);
-  const reqs = (save.req || []).filter(r => !reqDone(r) && byW[r.w]).map(r => byW[r.w]);
-  const w = reqs.length && Math.random() < .5 ? pick(reqs) : reviewPick(pool), rr = (save.rv || {})[w.w];
+  const qn0 = save.qn || 0, rv0 = save.rv || {};
+  const reqs = (save.req || []).filter(r => !reqDone(r) && byW[r.w] && !(rv0[r.w] && rv0[r.w].last != null && qn0 - rv0[r.w].last < 8)).map(r => byW[r.w]);
+  const w = reqs.length && Math.random() < .3 ? pick(reqs) : reviewPick(pool), rr = (save.rv || {})[w.w];
   scene = 'battle'; hero.vis = true; hero.dx = 0; hero.dy = 0; amb.length = 0; parts.length = 0; clearOv(); hud(); bgm(fieldSong()); fx = {};
   sfx('appear'); await say(rr && rr.x > 0 ? '草むらから まものが とびだしてきた！<span class="tr">前に まちがえた ことばの まものだ。ふくしゅうの チャンス！</span>' : '草むらから まものが とびだしてきた！'); await sleep(300);
   const r = await encounter(w, 0, 1, true);
@@ -1611,7 +1612,8 @@ function pathTo(tx, ty) {
 }
 let held = null; // 押しっぱなしの 方向（キー・十字ボタン）
 let chatAlly = null; // マップの上で 話しかけてくる なかま
-const WALK = () => (scene === 'map' || scene === 'town') && !chatAlly;
+let goLock = false; // 村の 施設に 入っている あいだは 歩かない（2回 入るのを ふせぐ）
+const WALK = () => (scene === 'map' || scene === 'town') && !chatAlly && !goLock;
 function holdStart(d) { held = d; if (!walking && WALK()) walkPath([]); }
 function holdEnd(d) { if (!d || (held && held[0] === d[0] && held[1] === d[1])) held = null; }
 async function walkPath(path) {
@@ -2214,7 +2216,7 @@ async function yatai() {
   return i === 0 ? yatai() : home();
 }
 async function playGame(fn, back) {
-  if (quitP) return fn();
+  if (quitP) return;
   quitHit = false; quitP = new Promise((_, rej) => quitRej = rej); quitP.catch(() => {}); $('bQuit').hidden = false;
   const stop = () => { quitP = quitRej = null; quitHit = false; $('bQuit').hidden = true; };
   try { const r = await fn(); stop(); return r; }
@@ -2570,6 +2572,7 @@ function drawTown(t) {
   drawMapHero(t);
 }
 function renderTown(keepMsg) {
+  goLock = false;
   scene = 'town'; foe.vis = false; hud(); clearOv();
   if (!keepMsg) msgEl.innerHTML = `${esc(AREAS[area].name)}の 村。<span class="tr">称号：${esc(curTitle().t)}　コイン ${me.coins || 0}まい　${esc(dailyText())}${(CHESTS[area] || []).some((c, i) => c.hidden && !chestOpen(area, i)) ? '<br>うわさ：この あたりの 木の あいだに すきまが あるらしい…' : ''}</span><span class="tr">お店の 入り口・村の人・看板に ぶつかると 入れるよ。下の 道から 村を 出る。</span>`;
   acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><button type="button" id="tMenu">メニューで えらぶ</button><button type="button" id="tOut">村を出る</button></div>`;
@@ -2587,7 +2590,7 @@ function leaveTown() { held = null; walkQueue = []; townPos = null; [pos.x, pos.
 async function townMove(dx, dy) {
   const nx = pos.x + dx, ny = pos.y + dy;
   if (ny >= MH) { leaveTown(); return false; }
-  const f = townF(nx, ny); if (f) { walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: townPos }; store(); setTimeout(() => villageGo(f.k), 0); return false; }
+  const f = townF(nx, ny); if (f) { walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: townPos }; store(); goLock = true; setTimeout(async () => { try { await villageGo(f.k); } finally { goLock = false; } }, 0); return false; }
   const t = tileAt(nx, ny); if (t === 2 || t === 4) { sfx('step'); return false; }
   sfx('step'); await stepTo(nx, ny);
   if (nx === TOWN.exit[0] && ny === TOWN.exit[1]) { leaveTown(); return false; }
