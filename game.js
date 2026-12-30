@@ -746,8 +746,10 @@ async function gainExp(n) {
 let miss = 0, stage = 0, got = [], stageWords = [];
 const maxOpen0 = () => { let s = 0; while (save.cleared[s] > 0 && s < STAGES.length - 1) s++; return s; };
 // アーティファクト版（claude.ai の 中）は 確認用：ぜんぶの エリア・ステージを ひらく。GitHub Pages 版は ふつう
-const OPEN_ALL = !!(window.claude && typeof window.claude.use === 'function');
+// GitHub Pages・手もとの テスト（localhost）以外＝アーティファクト版
+const OPEN_ALL = !/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname) || /[?&]openall/.test(location.search);
 const maxOpen = () => OPEN_ALL ? STAGES.length - 1 : maxOpen0();
+const lastDone = () => OPEN_ALL || !!ST().end[5]; // うらボス・つよさの ほし
 function distractors(word, n) {
   const v = isVerb(word.w), used = new Set([word.m]), out = [];
   for (const [w, m] of shuffle(ALLM.slice())) { if (out.length >= n) break; if (isVerb(w) !== v || used.has(m) || w === word.w) continue; used.add(m); out.push([w, m]); }
@@ -1865,7 +1867,7 @@ async function villageMenu() {
   const list = [['shop', 'もぐらの道具屋'], ['inn', 'いぬの宿屋'], ['zk', 'カワウソのずかん'], ['world', 'せかいの石碑（世界レベル）'], ['mis', 'ミッションの けいじばん'], ['req', 'おつかい（' + (fillReq(), save.req.filter(reqDone).length ? 'わたせる ものが ある！' : save.req.length + 'けん') + '）'], ['kigae', 'きがえ（称号）'], ['room', 'カエルの へや'], ['fish', 'つり（聞き取り）'], ['match', 'カードあわせ'], ['dojo', '修練場（単語の 4択）'], ['tut', 'あそびかた（チュートリアル）']];
   if ((window.WQ_STORY || []).length) list.push(['dun', '物語ダンジョン']);
   if (window.WQ_YATAI) list.push(['yat', WQ_YATAI.stall]);
-  if (ST().end[5]) list.push(['ura', 'かげの塔（うらボス）'], ['hard', `つよさの ほし（${'★'.repeat(me.hard || 0) || 'ふつう'}）`]);
+  if (lastDone()) list.push(['ura', 'かげの塔（うらボス）'], ['hard', `つよさの ほし（${'★'.repeat(me.hard || 0) || 'ふつう'}）`]);
   list.push(['out', '村の マップに もどる']);
   const i = await buttons(list.map(x => esc(x[1])), 'row town');
   return villageGo(list[i][0]);
@@ -2671,7 +2673,7 @@ const TOWN = (() => {
     { x: 13, y: 8, k: 'fish', ic: 'dock', t: 'つり' }, { x: 16, y: 6, k: 'dojo', ic: 'dojo', t: '修練場' },
     { x: 11, y: 7, k: 'yat', ic: 'stall', t: () => (window.WQ_YATAI || {}).stall || '屋台', if: () => !!window.WQ_YATAI },
     { x: 2, y: 5, k: 'dun', ic: 'cave', t: '物語ダンジョン', if: () => (window.WQ_STORY || []).length > 0 },
-    { x: 17, y: 5, k: 'ura', ic: 'tower', t: 'かげの塔', if: () => !!ST().end[5] }, { x: 18, y: 5, k: 'hard', ic: 'star', t: 'つよさの ほし', if: () => !!ST().end[5] }
+    { x: 17, y: 5, k: 'ura', ic: 'tower', t: 'かげの塔', if: () => lastDone() }, { x: 18, y: 5, k: 'hard', ic: 'star', t: 'つよさの ほし', if: () => lastDone() }
   ];
   return { g, F, HOUSES, start: [10, 9], exit: [10, 10] };
 })();
