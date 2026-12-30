@@ -1647,6 +1647,10 @@ addEventListener('blur', () => holdEnd());
 // マップ画面。引数なし＝前にいた場所、focus＝そのステージの入り口、walk='go'＝そこまで歩いてステージへ
 async function goMap(focus, walk = false) {
   scene = 'map'; foe.vis = false; parts.length = 0; amb.length = 0; clearOv(); bgm('map'); fx = {};
+  // 村に いたなら 村に もどる（マップボタンで 出たときは walk === 'map'）
+  if (focus == null && walk !== 'map' && me.pos && me.pos.v && me.pos.a <= areaOf(maxOpen()) && ST().tut) {
+    area = me.pos.a; townPos = me.pos.t || null; scene = 'map'; return village();
+  }
   if (focus == null) {
     if (me.pos && me.pos.a <= areaOf(maxOpen())) { area = me.pos.a; pos.x = me.pos.x; pos.y = me.pos.y; }
     else { area = areaOf(maxOpen()); [pos.x, pos.y] = VILLAGE; }
@@ -2201,7 +2205,7 @@ async function yatai() {
   return i === 0 ? yatai() : home();
 }
 function home() { return D.yataiOnly ? title() : goMap(); }
-async function goVil() { await goMap(); [pos.x, pos.y] = VILLAGE; me.pos = { a: area, x: pos.x, y: pos.y }; store(); return village(); }
+async function goVil() { if (!(me.pos && me.pos.v)) me.pos = { a: me.pos ? me.pos.a : area, x: VILLAGE[0], y: VILLAGE[1], v: 1 }; return goMap(); }
 
 // ---------- ずかん ----------
 // ずかん：しぼりこみ・さがす・ページ。カードを えらぶと 例文・読み上げ・記録
@@ -2253,7 +2257,7 @@ $('bTitle').onclick = () => {
     store(); location.reload(); return;
   }
   sfx('sel'); held = null; walkQueue = []; townPos = null; title(); };
-$('bMap').onclick = () => { sfx('sel'); if (scene !== 'battle' && scene !== 'dungeon') goMap(); };
+$('bMap').onclick = () => { sfx('sel'); if (scene !== 'battle' && scene !== 'dungeon') { if (scene === 'town' || (me.pos && me.pos.v)) { townPos = null; [pos.x, pos.y] = VILLAGE; pos.px = pos.py = 0; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1] }; store(); } goMap(null, 'map'); } };
 $('bSnd').onclick = () => { me.muted = !me.muted; audio(); if (master) master.gain.value = me.muted ? 0 : .5; store(); hud(); };
 $('bTts').onclick = () => { me.tts = !me.tts; store(); hud(); };
 $('bTime').onclick = () => { me.timer = !timerOn(); store(); hud(); };
@@ -2558,6 +2562,7 @@ function renderTown(keepMsg) {
 }
 async function village() {
   checkTitles();
+  if (!me.pos || !me.pos.v || me.pos.a !== area) { me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1 }; store(); }
   if (scene !== 'town') { const p = townPos || TOWN.start; [pos.x, pos.y] = p; pos.px = pos.py = 0; bgm('map'); }
   townPos = null; renderTown();
 }
@@ -2565,7 +2570,7 @@ function leaveTown() { held = null; walkQueue = []; townPos = null; [pos.x, pos.
 async function townMove(dx, dy) {
   const nx = pos.x + dx, ny = pos.y + dy;
   if (ny >= MH) { leaveTown(); return false; }
-  const f = townF(nx, ny); if (f) { walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; await villageGo(f.k); return false; }
+  const f = townF(nx, ny); if (f) { walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: townPos }; store(); await villageGo(f.k); return false; }
   const t = tileAt(nx, ny); if (t === 2 || t === 4) { sfx('step'); return false; }
   sfx('step'); await stepTo(nx, ny);
   if (nx === TOWN.exit[0] && ny === TOWN.exit[1]) { leaveTown(); return false; }
