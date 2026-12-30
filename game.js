@@ -503,6 +503,7 @@ function frame(t) {
     if (hero.vis && SPR.hero) { const hb = hero.dy + (Math.sin(t / 260) > 0 ? 0 : -1); drawActor(SPR.hero[0], SPR.hero[1], 1, hero.x + hero.dx, hero.flash, 1, hb); drawAcc(hero.x + hero.dx, GY - SPR.hero[0].height + hb + 3, 2); }
     if (foe.vis && foe.s) drawActor(foe.s, foe.w, foe.sc, foe.x + foe.dx, foe.flash, foe.a, Math.round(Math.sin(t / 200) * (foe.boss ? 2 : 1.5)), FACE_RIGHT.has(foe.id));
     if (scene === 'battle' || scene === 'dungeon') statusBox();
+    if (dojoOn && scene === 'battle') drawDummy(t);
     if (foe.twin && foe.twin.vis && foe.vis) drawActor(foe.twin.s, foe.twin.w, 1, foe.x + 34 + foe.twin.dx, foe.twin.flash || 0, foe.a * foe.twin.a, Math.round(Math.sin(t / 200 + 2) * 1.5), FACE_RIGHT.has(foe.twin.id));
     if (foe.vis && foe.max && (scene === 'battle' || scene === 'dungeon')) foeBox();
   }
@@ -1580,7 +1581,18 @@ function dojoPick(last) {
   for (let i = 0; i < 40; i++) { const w = pick(WORDS); const r = rv[w.w]; if (w === last || recent(w)) continue; if (r && r.due != null && r.due > qn && r.b > 0) continue; return w; }
   return pick(WORDS);
 }
-async function shuuren() {
+// 修練場の かかし（村の アイコンを 大きくして 戦闘画面に 立てる。たたくと ゆれる）
+let dojoOn = false;
+function drawDummy(t) {
+  const k = 2.6, now = performance.now(), hit = Math.max(0, (foe.flash || 0) - now) / 300;
+  const rot = Math.sin(now / 45) * .18 * hit;
+  cx.save(); cx.translate(foe.x, GY); cx.rotate(rot); cx.scale(k, k);
+  cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(0, 0, 7, 1.6, 0, 0, 7); cx.fill();
+  cx.translate(-8, -(MY + 15)); drawTownIcon({ x: 0, y: 0, ic: 'dojo' }, t);
+  cx.restore();
+}
+async function shuuren() { dojoOn = true; try { return await shuuren0(); } finally { dojoOn = false; } }
+async function shuuren0() {
   scene = 'battle'; area = Math.min(area, AREAS.length - 1); foe.vis = false; foe.max = 0; hero.vis = true; hero.dx = 0; hero.dy = 0; fx = {}; clearOv(); hud(); bgm(fieldSong());
   let n = 0, ok = 0, best = 0, w = null; combo = 0;
   await say('修練場へ ようこそ！　ことばの 4択を どんどん とこう。<span class="tr">まちがえた ことばは また 出てくるよ。やめるときは「やめる」。</span>'); await sleep(500);
@@ -1591,7 +1603,8 @@ async function shuuren() {
     const res = await quizWord(w, kind); mp = mp0; hud();
     n++; if (res) ok++; best = Math.max(best, combo); store();
     msgEl.innerHTML += `<span class="tr">修練場　${ok} / ${n}問 正解　れんぞく ${combo}（さいこう ${best}）</span>`;
-    if (res) { sfx('card'); await sleep(kind === 3 ? 300 : 650); } else await sleep(300);
+    if (res) { await heroAttack(118); if (combo >= 2) { sfx('card'); comboFx(combo); } await sleep(kind === 3 ? 200 : 400); }
+    else { await anim(260, p => hero.dx = -Math.sin(p * Math.PI) * 6); hero.dx = 0; await sleep(300); }
     if (n % 20 === 0) { store(); await say(`${n}問 とけた！　正解 ${ok}問　さいこうの れんぞく ${best}`); await sleep(600); }
   }
 }
