@@ -388,7 +388,7 @@ function drawActor(sp, wsp, sc, x, flash, alpha, bob, flip) {
   cx.globalAlpha = 1;
   cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, GY + .5, w / 3, 2.2, 0, 0, 7); cx.fill();
 }
-function stepAnims(t) { for (let i = anims.length - 1; i >= 0; i--) { const a = anims[i], p = Math.min(1, (t - a.t0) / a.ms); a.fn(p); if (p >= 1) { anims.splice(i, 1); a.r(); } } }
+function stepAnims(t) { for (let i = anims.length - 1; i >= 0; i--) { const a = anims[i], p = Math.max(0, Math.min(1, (t - a.t0) / a.ms)); a.fn(p); if (p >= 1) { anims.splice(i, 1); a.r(); } } }
 // 画面が裏にあって描画が止まっても、動きの続きは進める
 setInterval(() => stepAnims(performance.now()), 100);
 function frame(t) {
@@ -591,6 +591,7 @@ const defOf = () => 1 + Math.floor((me.st.lv - 1) / 2) + ARMORS[me.st.arm].def;
 const rnd = (a, b) => a + Math.random() * (b - a);
 function hurt(d) { hearts = Math.max(0, hearts - d); popNum(hero.x + hero.dx, GY - 40, d, '#ff6b6b'); hud(); store(); }
 function heal(d, m) { hearts = Math.min(MAXH, hearts + d); if (m) mp = Math.min(MAXM, mp + m); if (d) popNum(hero.x, GY - 40, d, '#7dff9b'); hud(); store(); }
+function comboFx(n) { parts.push({ num: n + 'れんぞく!', x: hero.x + 10, y: GY - 46, vy: -.5, life: 70, c: '#ff8a3d' }); }
 function popNum(x, y, v, col) { parts.push({ num: String(v), x, y, vy: -1.2, life: 46, c: col }); }
 async function gainExp(n) {
   me.st.exp += n;
@@ -627,13 +628,17 @@ function timedPick(btns, sec) {
     }
   });
 }
+// コンボ：つづけて 正解すると こうげきが 強くなる（まちがえると 0に もどる）
+let combo = 0;
+const comboMul = () => 1 + Math.min(Math.max(combo - 1, 0), 4) * .15;
 function questionSec() { let s = 20; if (fx.freeze) s = 10; return s; }
 // まものとの1問。kind 0=単語→意味 1=意味→単語 2=聞きとり
 async function quizWord(word, kind) {
   if (kind === 2 && !me.tts) kind = 0;
+  if (kind === 3 && (!word.s || word.free)) kind = 0;
   const opts = shuffle([[word.w, word.m], ...distractors(word, 3)]);
-  const showW = kind === 1;
-  const lab = kind === 0 ? `「${ko(word.w)}」の意味は？` : kind === 1 ? `「${esc(word.m)}」は どれ？` : '聞こえた ことばの意味は？';
+  const showW = kind === 1 || kind === 3;
+  const lab = kind === 3 ? `例文の ＿＿ に 合う ことばは？<span class="spell ko blank">${ko(word.s)}</span>` : kind === 0 ? `「${ko(word.w)}」の意味は？` : kind === 1 ? `「${esc(word.m)}」は どれ？` : '聞こえた ことばの意味は？';
   if (kind === 2) speak(word.w);
   msgEl.innerHTML = lab + (kind === 2 ? ' <button type="button" class="mini" id="again">もう一度きく</button>' : '');
   if (kind === 2) $('again').onclick = () => speak(word.w);
@@ -646,11 +651,12 @@ async function quizWord(word, kind) {
   const k = await timedPick(btns, sec);
   btns.forEach(b => b.disabled = true);
   const ok = k >= 0 && opts[k][0] === word.w;
-  noteWord(word.w, ok); if (ok) dailyHit();
+  noteWord(word.w, ok); if (ok) dailyHit(); combo = ok ? combo + 1 : 0;
   if (k >= 0) btns[k].classList.add(ok ? 'good' : 'bad');
   btns[opts.findIndex(o => o[0] === word.w)].classList.add('good');
   if (!ok) { sfx('miss'); await say(`${k < 0 ? '時間ぎれ！' : 'ちがう！'}　${ko(word.w)} ＝ ${esc(word.m)}`); await sleep(700); }
-  else if (kind !== 0) speak(word.w);
+  else if (kind !== 0) speak(kind === 3 ? word.s.replace('＿＿', word.a) : word.w);
+  if (kind === 3) { msgEl.innerHTML = `<span class="spell ko blank">${ko(word.s.replace('＿＿', word.a))}</span><span class="tr">${esc(word.t || '')}</span>`; await sleep(ok ? 900 : 600); }
   return ok;
 }
 // 敵のデータ
@@ -666,14 +672,16 @@ async function heroHit(E, fixed, crit) {
   let d = fixed ?? Math.round(atkOf() * rnd(.85, 1.15));
   const kai = crit || Math.random() < 1 / 12;
   if (kai) d = Math.round(d * (fixed == null ? 1.8 : 1.5));
+  if (fixed == null && combo >= 2) d = Math.round(d * comboMul());
   if (fx.power) { d = fixed == null ? d * 2 : d; fx.power = false; }
   if (fx.shell && fixed == null) { d = Math.ceil(d / 2); fx.shell = false; }
   await heroAttack(E.boss ? 100 : 118);
   if (E.boss && E.hp - d < 0) d = E.hp;
   E.hp = Math.max(0, E.hp - d); if (E.boss) foe.hp = E.hp;
   if (E.boss && E.hp <= 0) await finishFx();
-  popNum(foe.x + foe.dx, GY - (foe.s ? foe.s.height : 30) - 4, d, '#ffffff');
-  await say(`${kai ? 'かいしんの いちげき！　' : ''}${esc(E.name)}に ${d}の ダメージ！`);
+  popNum(foe.x + foe.dx, GY - (foe.s ? foe.s.height : 30) - 4, d, combo >= 2 ? '#ffd23f' : '#ffffff');
+  if (combo >= 2) { sfx('card'); comboFx(combo); }
+  await say(`${combo >= 2 ? `<b class="combo">${combo}れんぞく！</b>　` : ''}${kai ? 'かいしんの いちげき！　' : ''}${esc(E.name)}に ${d}の ダメージ！`);
   await sleep(350);
 }
 const QUIRKS = {
@@ -746,7 +754,8 @@ async function encounter(word, i, n, field) {
       await say('しかし まわりこまれてしまった！'); await sleep(300);
     } else if (c === 'fight') {
       const rr0 = (save.rv || {})[word.w], revNow = round === 0 && rr0 && rr0.rq != null && rr0.rq <= (save.qn || 0);
-      const ok = await quizWord(word, revNow ? 1 : (round % 2 ? 2 : 0)); round++; if (revNow) tagAt(word.w);
+      const kd = revNow ? 1 : round === 0 ? (save.cards[word.w] && word.s && Math.random() < .35 ? 3 : 0) : (word.s && Math.random() < .5 ? 3 : 2);
+      const ok = await quizWord(word, kd); round++; if (revNow) tagAt(word.w);
       { const r = (save.rv || {})[word.w]; if (r) { if (revNow) delete r.rq; else if (ok && r.rq == null && !r.rd) { r.rq = (save.qn || 0) + 6; r.rd = 1; } } }
       E.lastOk = ok;
       if (ok) {
@@ -794,7 +803,7 @@ async function bossFight(words) {
       if (c === 'flee') { await say('ボスからは にげられない！'); await sleep(400); }
       else if (c === 'fight' && E.p2 && reorderToks(q) && Math.random() < .5) {
         const ok2 = await reorderOnce(q, reorderToks(q));
-        if (ok2) { ok = true; E.lastOk = true; dailyHit(); if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
+        if (ok2) { ok = true; E.lastOk = true; dailyHit(); combo++; if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
         else { miss++; sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); }
       }
       else if (c === 'fight') {
@@ -808,7 +817,7 @@ async function bossFight(words) {
         const k = await timedPick(btns, sec);
         btns.forEach(b => b.disabled = true);
         if (k >= 0 && right(H[k])) {
-          ok = true; E.lastOk = true; dailyHit(); if (!q.free) noteWord(q.w, true);
+          ok = true; E.lastOk = true; dailyHit(); combo++; if (!q.free) noteWord(q.w, true);
           acts.querySelector('.spell').outerHTML = spellHTML(q, true);
           speak(q.s.replace('＿＿', q.a));
           const left = qs.length - qi, d = Math.ceil(E.hp / left);
@@ -1340,9 +1349,11 @@ function padHold(b) {
 }
 
 let walking = false, walkQueue = [];
+const STEP_MS = 140;
 function stepTo(nx, ny) {
   const dx = nx - pos.x, dy = ny - pos.y; pos.moving = true; pos.t0 = pos.t0 || performance.now();
-  return anim(150, p => { pos.px = dx * TS * p; pos.py = dy * TS * p; }).then(() => { pos.x = nx; pos.y = ny; pos.px = pos.py = 0; pos.moving = false; setTimeout(() => { if (!pos.moving) pos.t0 = 0; }, 40); if (scene === 'map') me.pos = { a: area, x: nx, y: ny }; if (tutWait && --tutWait.n <= 0) { const r = tutWait.r; tutWait = null; r(); } });
+  const now = performance.now(), t0 = pos.endT && now - pos.endT < 80 ? pos.endT : now; pos.endT = t0 + STEP_MS;
+  return new Promise(r => anims.push({ t0, ms: STEP_MS, fn: p => { pos.px = dx * TS * p; pos.py = dy * TS * p; }, r })).then(() => { pos.x = nx; pos.y = ny; pos.px = pos.py = 0; pos.moving = false; setTimeout(() => { if (!pos.moving) pos.t0 = 0; }, 40); if (scene === 'map') me.pos = { a: area, x: nx, y: ny }; if (tutWait && --tutWait.n <= 0) { const r = tutWait.r; tutWait = null; r(); } });
 }
 // 1マス進む。止まったら（入り口・まもの など）false
 async function moveBy(dx, dy) {
@@ -2187,7 +2198,7 @@ function drawBossFx(t) {
 
 function drawMapHero(t) {
   const hs = SPR.hero && SPR.hero[0];
-  if (hs) { const w = hs.width / 2, h = hs.height / 2, x = pos.x * TS + 8 + pos.px, y = MY + pos.y * TS + 15 + pos.py, wk = pos.t0 ? (performance.now() - pos.t0) / 150 * Math.PI : 0; cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, 5.5, 1.8, 0, 0, 7); cx.fill(); const hy = y - h - Math.abs(Math.sin(wk)) * 2; cx.save(); cx.translate(x, hy + h); cx.rotate(Math.sin(wk) * .06); cx.drawImage(hs, -w / 2, -h, w, h); cx.restore(); drawAcc(x, hy + 2, 1); }
+  if (hs) { const w = hs.width / 2, h = hs.height / 2, x = pos.x * TS + 8 + pos.px, y = MY + pos.y * TS + 15 + pos.py, wk = pos.t0 ? (performance.now() - pos.t0) / 150 * Math.PI : 0; cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, 5.5, 1.8, 0, 0, 7); cx.fill(); const hy = y - h - Math.abs(Math.sin(wk * .5)) * .6; cx.save(); cx.translate(x, hy + h); cx.rotate(Math.sin(wk * .5) * .02); cx.drawImage(hs, -w / 2, -h, w, h); cx.restore(); drawAcc(x, hy + 2, 1); }
 }
 // ---------- 村の マップ（歩いて お店や 看板に 話しかける） ----------
 // 建物の 入り口・村の人・看板に ぶつかると その場所に 入る。下の 道から 村を 出る
