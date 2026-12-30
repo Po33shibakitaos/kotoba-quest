@@ -1138,8 +1138,13 @@ async function defeat(field) {
   me.coins = (me.coins || 0) - lost; hearts = MAXH; mp = MAXM; store(); hud();
   await say(`カエルは ちからつきた…　いぬの宿屋に はこばれて、元気に なった。　コインを ${lost}まい おとした。（カードと レベルは そのまま）`);
   hero.dy = 0;
-  const i = await buttons(field ? ['マップへ'] : ['もういちど', 'マップへ']);
-  return !field && i === 0 ? toStage(stage) : goMap(stage);
+  // いま いる エリアの 村（宿屋の 前）で 目を さます。ステージなら もういちど も えらべる
+  const opts = field ? ['村の 宿屋で やすむ', 'たおれた ところに もどる'] : ['もういちど', '村の 宿屋で やすむ', 'ステージの 前に もどる'];
+  const c = opts[await buttons(opts)];
+  if (c === 'もういちど') return toStage(stage);
+  if (c === 'たおれた ところに もどる') return goMap(null, 'map');
+  if (c === 'ステージの 前に もどる') return goMap(stage);
+  me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: [7, 3] }; store(); return goMap();
 }
 
 // ---------- ストーリー（エリアごとに1章） ----------
