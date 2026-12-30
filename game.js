@@ -892,14 +892,22 @@ async function command(E, q) {
   return 'fight';
 }
 // まもの1体との戦い。true=たおした false=やられた 'fled'=にげた
+// まちがえたら、まものは べつの ふだに かえる（答えを 見たあとに 同じ問題が 出ないように）。まちがえた ことばは ステージの あとの まものに もどす
+let reQ = [];
+function otherWord(not) {
+  const pool = stagesIn(area).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]).filter(w => !not.some(x => x.w === w.w));
+  return pool.length ? reviewPick(pool) : null;
+}
 async function encounter(word, i, n, field) {
   const rq0 = (save.rv || {})[word.w], revIn = rq0 && rq0.rq != null && rq0.rq <= (save.qn || 0); // 逆向きの 復習：答えの 韓国語は かくす
-  const fw = revIn ? esc(word.m) : ko(word.w);
-  acts.innerHTML = ''; await foeIn(false); tagAt(revIn ? '？' : word.w);
+  // 1問目の 形を さきに きめる。ことばを えらぶ 問題（意味→ことば・例文の 空欄）なら、ふだの なまえは かくす
+  let kd0 = revIn ? 1 : save.cards[word.w] && word.s && Math.random() < .35 ? 3 : 0;
+  const fw = revIn ? esc(word.m) : kd0 ? '？' : ko(word.w);
+  acts.innerHTML = ''; await foeIn(false); tagAt(kd0 ? '？' : word.w);
   const E = makeFoe(false, field); E.max = E.hp; foeShow(E);
   await say((field ? `${esc(E.name)}が「${fw}」の ふだを持って とびだしてきた！` : `まもの ${i + 1}/${n}：${esc(E.name)}が「${fw}」の ふだを持って あらわれた！`) + (revIn ? '<span class="tr">前に 正解した ことばの ふくしゅう！</span>' : ''));
-  if (!revIn) speak(word.w); await sleep(300);
-  let first = true, round = 0;
+  if (!kd0) speak(word.w); await sleep(300);
+  let first = true, round = 0, orig = word;
   if (Math.random() < .2) { await say(`${esc(E.name)}は いきなり おそいかかってきた！`); if (!await enemyTurn(E)) return false; }
   while (true) {
     const c = await command(E);
@@ -908,15 +916,16 @@ async function encounter(word, i, n, field) {
       if (Math.random() < .6) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say(field ? 'うまく にげきれた！' : 'うまく にげきれた！　でも この ふだの まものは あとで また あらわれる。'); await sleep(500); return 'fled'; }
       await say('しかし まわりこまれてしまった！'); await sleep(300);
     } else if (c === 'fight') {
-      const rr0 = (save.rv || {})[word.w], revNow = round === 0 && rr0 && rr0.rq != null && rr0.rq <= (save.qn || 0);
-      const kd = revNow ? 1 : round === 0 ? (save.cards[word.w] && word.s && Math.random() < .35 ? 3 : 0) : (word.s && Math.random() < .5 ? 3 : 2);
+      const revNow = round === 0 && revIn;
+      const kd = kd0; tagAt(kd ? '？' : word.w);
       quizFlee = field ? 'field' : 'stage'; const ok = await quizWord(word, kd); quizFlee = null;
+      if (ok !== 'flee') tagAt(word.w);
       if (ok === 'flee') {
         if (!field) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ステージから にげだした…'); await sleep(500); return 'leave'; }
         if (Math.random() < .75) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('うまく にげきれた！'); await sleep(500); return 'fled'; }
         await say('しかし まわりこまれてしまった！'); await sleep(300); if (!await enemyTurn(E)) return false; continue;
       }
-      round++; if (revNow) tagAt(word.w);
+      round++;
       { const r = (save.rv || {})[word.w]; if (r) { if (revNow) delete r.rq; else if (ok && r.rq == null && !r.rd) { r.rq = (save.qn || 0) + 6; r.rd = 1; } } }
       E.lastOk = ok;
       if (ok) {
@@ -931,7 +940,18 @@ async function encounter(word, i, n, field) {
           await sleep(400); await gainExp(E.exp);
           return true;
         }
-      } else { first = false; miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300); }
+        kd0 = word.s && !word.free && Math.random() < .5 ? 3 : 2; // まだ たおれていない：同じ ことばを 例文か 聞きとりで（ふだは かくす）
+      } else {
+        miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300);
+        // 答えを 見たあとに 同じ ことばを きかない：まものが べつの ふだに もちかえる
+        const nw = otherWord([word, orig, ...stageWords, ...reQ]);
+        if (nw) {
+          if (!field && !reQ.includes(word)) reQ.push(word); // ステージでは まちがえた ことばが あとで また でる
+          word = nw; first = true; kd0 = word.s && !word.free && Math.random() < .35 ? 3 : 0;
+          foe.flash = performance.now() + 300; sfx('appear'); tagAt(kd0 ? '？' : word.w);
+          await say(`${esc(E.name)}は べつの ふだに もちかえた！${kd0 ? '' : `　「${ko(word.w)}」`}`); if (!kd0) speak(word.w); await sleep(400);
+        } else first = false;
+      }
     }
     if (!await enemyTurn(E)) return false;
   }
@@ -957,8 +977,8 @@ async function bossFight(words) {
     if (!E.p2 && E.hp <= E.max / 2) await bossPhase2(E);
     const H = q.free ? shuffle(q.o.map(o => ({ w: o, m: '', opt: 1, ans: o === q.a }))) : hand;
     const right = c => q.free ? c.ans : c === q;
-    let ok = false;
-    while (!ok) {
+    let ok = false, later = false;
+    while (!ok && !later) {
       const c = await command(E);
       E.lastOk = false;
       if (c === 'flee') { await say('ボスからは にげられない！'); await sleep(400); }
@@ -966,7 +986,7 @@ async function bossFight(words) {
         const ok2 = await reorderOnce(q, reorderToks(q)); fx.forget = false;
         if (ok2 === 'flee') { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ボスから にげだした…'); await sleep(500); return 'leave'; }
         if (ok2) { ok = true; E.lastOk = true; dailyHit(); combo++; mpTick(); if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
-        else { miss++; combo = 0; if (!q.free) noteWord(q.w, false); sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); }
+        else { miss++; combo = 0; if (!q.free) noteWord(q.w, false); sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); if (qs.length - qi > 1) { qs.push(q); later = true; } } // 答えを 見たので、この じゅもんは あとまわし
       }
       else if (c === 'fight') {
         const gone = new Set(fx.gone ? shuffle(H.filter(x => !right(x))).slice(0, 2) : []), hint = fx.hint && !fx.forget, glow = fx.glow;
@@ -1051,19 +1071,21 @@ async function strongFight(words) {
     const q = qs[qi], E = alive()[0];
     await command(E); E.lastOk = false;
     let w = q.w, kd = q.k;
-    tagAt(q.fake ? q.w.w : w.w);
+    const hideT = !q.fake && kd !== 0; // ことばを えらぶ 問題では ふだの なまえを かくす
+    tagAt(hideT ? '？' : w.w);
     if (q.swap && !q.swapped) {
       await sleep(250); sfx('appear'); foe.flash = performance.now() + 400;
-      await say(`${esc(E.name)}は ふだを すりかえた！　「${ko(w.w)}」→「${ko(q.swap.w)}」`); q.w = w = q.swap; q.swapped = 1; tagAt(w.w); await sleep(500);
+      await say(hideT ? `${esc(E.name)}は ふだを すりかえた！　あたらしい ふだは…？` : `${esc(E.name)}は ふだを すりかえた！　「${ko(w.w)}」→「${ko(q.swap.w)}」`); q.w = w = q.swap; q.swapped = 1; tagAt(hideT ? '？' : w.w); await sleep(500);
     }
     quizFlee = 'stage'; const ok = await quizWord(w, kd); quizFlee = null;
+    if (ok !== 'flee') tagAt(w.w);
     if (ok === 'flee') { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; foe.twin = null; clearOv(); await say('ステージから にげだした…'); await sleep(500); return 'leave'; }
     alive().forEach(u => u.lastOk = ok);
     if (ok) {
       if (q.fake) {
         const real = qs[qi + 1] ? qs[qi + 1].w : w; sfx('appear'); shakeT = 6;
         await heroAttack(118);
-        await say(`…きいていない！　「${ko(w.w)}」は ニセの ふだだった。ほんとうの なまえは「${ko(real.w)}」！`); await sleep(700);
+        await say(`…きいていない！　「${ko(w.w)}」は ニセの ふだだった。ほんとうの なまえを 見やぶれ！`); await sleep(700);
         if (qs[qi + 1]) qs[qi + 1].k = 2 - (me.tts ? 0 : 2) || 1; // ほんものは 聞きとり（音なしなら 意味→ことば）
         qi++; continue;
       }
@@ -1077,7 +1099,16 @@ async function strongFight(words) {
         }
       }
       qi++;
-    } else { miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300); }
+    } else {
+      miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300);
+      // 答えを 見たので、つぎは べつの ことば。まちがえた ことばは 2問 あとに もういちど
+      const nw = spare.shift() || otherWord([w, ...words]);
+      if (nw) {
+        qs[qi] = { w: nw, k: !q.fake && nw.s && !nw.free && Math.random() < .35 ? 3 : 0, fake: q.fake };
+        if (!q.fake) qs.splice(Math.min(qi + 2, qs.length), 0, { w, k: 0 });
+        foe.flash = performance.now() + 300; sfx('appear'); await say(`${esc(E.name)}は べつの ふだを とりだした！`); await sleep(300);
+      }
+    }
     for (const u of alive()) { if (!await enemyTurn(u)) { foe.twin = null; return false; } }
   }
   foe.twin = null; await foeOut(true);
@@ -1096,9 +1127,10 @@ async function startStage(s) {
   await sleep(300);
   // そのエリアの 単語ぜんぶから、毎回 ちがう 組み合わせを えらぶ
   stageWords = pickMainWords(s, STAGES[s].length); // メインは 新しい ことば中心（復習は 2問まで）
-  const ws = stageWords.slice();
+  const ws = stageWords.slice(); reQ = [];
   for (let i = 0; i < ws.length; i++) {
     const r = await encounter(ws[i], i, ws.length);
+    while (reQ.length) { const m = reQ.shift(); if (!ws.slice(i + 1).includes(m)) ws.push(m); } // まちがえた ことばは あとの まものに
     if (r === false) return defeat();
     if (r === 'fled') { ws.push(ws[i]); ws.splice(i, 1); i--; }
     if (r === 'leave') { store(); return goMap(); }
