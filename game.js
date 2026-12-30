@@ -795,8 +795,8 @@ const TIER = D.tier || 0, tf = () => (1 + TIER * .3) * (1 + (me.hard || 0) * .5)
 function makeFoe(boss) {
   const a = foeA(), nm = ura ? 'かげのアイアイ' : boss ? AREAS[area].bossName : ((AREAS[area].names || {})[foe.id] || 'まもの');
   const r = x => Math.round(x * tf());
-  return boss ? { name: nm, hp: 0, atk: r(2 + a * 5), exp: r(10 + a * 5), gold: r(10 + a * 5), boss: true }
-    : { name: nm, hp: r(5 + a * 11), atk: r(3 + a * 4), exp: r(2 + a), gold: r(2 + a) };
+  return boss ? { name: nm, hp: 0, atk: r(2 + a * 5), exp: r(10 + a * 5), gold: r(5 + a * 3), boss: true }
+    : { name: nm, hp: r(5 + a * 11), atk: r(3 + a * 4), exp: r(2 + a), gold: Math.random() < .5 ? r(1 + a * .5) : 0 };
 }
 // 主人公のこうげき。fixed があればその量（ボスは問題数で割る）
 async function heroHit(E, fixed, crit) {
@@ -903,7 +903,7 @@ async function encounter(word, i, n, field) {
           save.cards[word.w] = { lv: Math.max(lv, prev ? prev.lv : 0), n: (prev ? prev.n : 0) + 1 };
           me.coins = (me.coins || 0) + E.gold; got.push(word.w); store(); hud();
           me.cnt.kill = (me.cnt.kill || 0) + 1;
-          await say(`${esc(E.name)}を たおした！　「${ko(word.w)}」${word.p ? `（${esc(word.p)}）` : ''}＝ ${esc(word.m)}${first ? '　★' : ''}　けいけんち ${E.exp}・コイン ${E.gold}`);
+          await say(`${esc(E.name)}を たおした！　「${ko(word.w)}」${word.p ? `（${esc(word.p)}）` : ''}＝ ${esc(word.m)}${first ? '　★' : ''}　けいけんち ${E.exp}${E.gold ? "・コイン " + E.gold : ""}`);
           await sleep(400); await gainExp(E.exp);
           return true;
         }
@@ -983,7 +983,7 @@ async function bossFight(words) {
   await foeOut(true);
   me.coins = (me.coins || 0) + E.gold; store(); hud();
   me.cnt.kill = (me.cnt.kill || 0) + 1;
-  await say(`${esc(E.name)}を たおした！　けいけんち ${E.exp}・コイン ${E.gold}`); await sleep(400);
+  await say(`${esc(E.name)}を たおした！　けいけんち ${E.exp}${E.gold ? "・コイン " + E.gold : ""}`); await sleep(400);
   await gainExp(E.exp);
   return true;
 }
@@ -1440,7 +1440,7 @@ async function fishing() {
     fishState.bite = 1; sfx('appear'); await say('うきが しずんだ！'); await sleep(400);
     const w = reviewPick(pool), ok = await quizWord(w, me.tts ? 2 : 0);
     fishState.bite = 0;
-    if (ok) { const big = save.cards[w.w]?.lv === 2 ? 1 : 0, sz = 10 + (Math.random() * 30 | 0) + big * 15, c = 2 + (sz / 12 | 0); got++; coins += c; sfx('card'); await say(`つれた！　${ko(w.w)}（${esc(w.m)}）の さかな　${sz}cm　コイン +${c}`); me.fishBest = Math.max(me.fishBest || 0, sz); }
+    if (ok) { const big = save.cards[w.w]?.lv === 2 ? 1 : 0, sz = 10 + (Math.random() * 30 | 0) + big * 15, c = 1 + (sz / 20 | 0); got++; coins += c; sfx('card'); await say(`つれた！　${ko(w.w)}（${esc(w.m)}）の さかな　${sz}cm　コイン +${c}`); me.fishBest = Math.max(me.fishBest || 0, sz); }
     else await say('にげられた…');
     await sleep(700);
   }
@@ -1480,7 +1480,7 @@ async function cardMatch() {
     };
     draw();
   }));
-  me.cnt.match = (me.cnt.match || 0) + 1; const coins = Math.max(3, 24 - turns * 2); me.coins = (me.coins || 0) + coins; store(); hud(); sfx('win');
+  me.cnt.match = (me.cnt.match || 0) + 1; const coins = Math.max(2, 12 - turns); me.coins = (me.coins || 0) + coins; store(); hud(); sfx('win');
   await say(`ぜんぶ そろった！　${turns}回で クリア。コイン +${coins}`); await buttons(['村にもどる']);
   return goVil();
 }
@@ -1929,14 +1929,19 @@ async function shop() {
     await say(`もぐら「まいど！」　${nm}を ${k === 'wep' || k === 'arm' ? 'そうびした！' : '手に入れた。'}`); await sleep(500);
   }
 }
+const innPrice = () => 6 + (me.st ? me.st.lv : 1) * 2;
 async function inn() {
   if (!await enterTown('inu')) return;
   await say(`いぬ「いらっしゃい。ゆっくり やすんでいってね。」<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}</span>`);
-  const c = await buttons(['やすむ（HPと MPが ぜんぶ もどる）', 'うろ覚えカードの ふりかえり', '村にもどる']);
+  const price = innPrice();
+  const c = await buttons([`やすむ（${price}コイン・HPと MPが ぜんぶ もどる）`, 'うろ覚えカードの ふりかえり', '村にもどる']);
   if (c === 2) return goVil();
   if (c === 0) {
+    if (hearts >= MAXH && mp >= MAXM) { await say('いぬ「げんき いっぱいだね。まだ やすまなくて だいじょうぶ。」'); await buttons(['村にもどる']); return goVil(); }
+    if ((me.coins || 0) < price) { sfx('miss'); await say(`いぬ「${price}コイン いるんだ…　ごめんね。」<span class="tr">コイン ${me.coins || 0}まい。やくそうでも かいふく できるよ。</span>`); await buttons(['村にもどる']); return goVil(); }
+    me.coins -= price;
     await sleep(600); hearts = MAXH; mp = MAXM; store(); hud(); sfx('card');
-    await say('ぐっすり ねむった。HPと MPが ぜんぶ もどった！'); await buttons(['村にもどる']); return goVil();
+    await say(`ぐっすり ねむった。HPと MPが ぜんぶ もどった！（コイン -${price}）`); await buttons(['村にもどる']); return goVil();
   }
   return playGame(innReview, goVil);
 }
