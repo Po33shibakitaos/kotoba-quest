@@ -2727,6 +2727,7 @@ const TOWN = (() => {
   ];
   return { g, F, HOUSES, start: [10, 9], exit: [10, 10] };
 })();
+const TOWN_ASK = { fish: 'つりを する？（聞き取り）', match: 'カードあわせを する？', dojo: '修練場で 4択の 練習を する？', yat: '屋台で ちゅうもんの 練習を する？', dun: '物語ダンジョンに 入る？', ura: 'かげの塔に いどむ？', hard: 'つよさの ほしを しらべる？', tut: 'あそびかたを 見る？' };
 const townF = (x, y) => TOWN.F.find(f => f.x === x && f.y === y && (!f.if || f.if()));
 const fTitle = f => typeof f.t === 'function' ? f.t() : f.t || (TOWN.F.find(o => o.k === f.k && o.t) || {}).t;
 let townPos = null;
@@ -2803,7 +2804,21 @@ function leaveTown() { held = null; walkQueue = []; townPos = null; [pos.x, pos.
 async function townMove(dx, dy) {
   const nx = pos.x + dx, ny = pos.y + dy;
   if (ny >= MH) { leaveTown(); return false; }
-  const f = townF(nx, ny); if (f) { walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: townPos }; store(); goLock = true; setTimeout(async () => { try { await villageGo(f.k); } finally { goLock = false; } }, 0); return false; }
+  const f = townF(nx, ny); if (f) {
+    walkQueue = []; held = null; sfx('sel'); townPos = [pos.x, pos.y]; me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: townPos }; store(); goLock = true;
+    setTimeout(async () => {
+      try {
+        // ゲームが すぐ はじまる ところは、ぶつかったら まず きく
+        if (TOWN_ASK[f.k]) {
+          msgEl.innerHTML = `${esc(fTitle(f))}<span class="tr">${TOWN_ASK[f.k]}</span>`;
+          const i = await buttons(['はじめる', 'やめておく'], 'row');
+          if (i !== 0) { sfx('sel'); return renderTown(); }
+        }
+        await villageGo(f.k);
+      } finally { goLock = false; }
+    }, 0);
+    return false;
+  }
   const t = tileAt(nx, ny); if (t === 2 || t === 4) { sfx('step'); return false; }
   sfx('step'); await stepTo(nx, ny);
   if (nx === TOWN.exit[0] && ny === TOWN.exit[1]) { leaveTown(); return false; }
