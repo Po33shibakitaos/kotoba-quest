@@ -39,7 +39,20 @@ function loadSave(extra) {
   me.cnt = me.cnt || {}; me.mis = me.mis || {}; me.story = me.story || {};
   if (extra && extra.save && !Object.keys(save.cards).length) Object.assign(save, extra.save);
 }
-function store() { if (me.st) { me.st.hp = hearts; me.st.mp = mp; } try { localStorage.setItem(KEY, JSON.stringify(save)); localStorage.setItem(HKEY, JSON.stringify(me)); } catch (e) {} }
+function store() { if (me.st) { me.st.hp = hearts; me.st.mp = mp; } save._t = me._t = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(save)); localStorage.setItem(HKEY, JSON.stringify(me)); } catch (e) {} cloudPush(); }
+// アーティファクトは 更新すると ブラウザの セーブが きえることが あるので、本人だけが 見られる 場所にも のこす
+let cSave = null, cloudTimer = 0;
+function cloudPush() { if (!cSave) return; clearTimeout(cloudTimer); cloudTimer = setTimeout(() => { try { cSave.s.set({ j: JSON.stringify(save), t: save._t || 0 }).catch(() => {}); cSave.h.set({ j: JSON.stringify(me), t: me._t || 0 }).catch(() => {}); } catch (e) {} }, 1500); }
+async function cloudLoad() {
+  if (!window.claude || typeof window.claude.use !== 'function') return;
+  const db = await claude.use('db'), us = await claude.use('user'); if (!db || !us) return;
+  const id = await us.id(); if (!id) return;
+  const s = db.doc('data/users/' + id + '/' + KEY), h = db.doc('data/users/' + id + '/' + HKEY);
+  const [a, b] = await Promise.all([s.get(), h.get()]);
+  const pick2 = (snap, k) => { if (!snap || !snap.exists) return; const d = snap.data(); let loc = null; try { loc = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) {} if (d && d.j && (!loc || (d.t || 0) > (loc._t || 0))) localStorage.setItem(k, d.j); };
+  if (!(a && a.metadata && a.metadata.fromCache)) pick2(a, KEY); if (!(b && b.metadata && b.metadata.fromCache)) pick2(b, HKEY);
+  cSave = { s, h };
+}
 window.claude?.hot?.snapshot?.(() => ({ save, me }));
 
 // ---------- 単語・ステージ ----------
@@ -708,7 +721,8 @@ function timedPick(btns, sec) {
   });
 }
 // コンボ：つづけて 正解すると こうげきが 強くなる（まちがえると 0に もどる）
-let combo = 0;
+let combo = 0, mpCount = 0, quizFlee = null;
+function mpTick() { if (++mpCount >= 3) { mpCount = 0; if (mp < MAXM) { mp++; hud(); toast('MPが 1 かいふく！'); } } }
 const comboMul = () => 1 + Math.min(Math.max(combo - 1, 0), 4) * .15;
 function questionSec() { let s = 20; if (fx.freeze) s = 10; return s; }
 // まものとの1問。kind 0=単語→意味 1=意味→単語 2=聞きとり
@@ -725,12 +739,20 @@ async function quizWord(word, kind) {
   const hideK = fx.hide ? Math.random() * 4 | 0 : -1;
   acts.innerHTML = '<div class="choices">' + opts.map((o, k) => `<button type="button" data-k="${k}"${fx.gone && o[0] !== word.w && opts.filter(x => x[0] !== word.w).indexOf(o) < 2 ? ' disabled' : ''} class="${fx.glow && o[0] === word.w ? 'glowb' : ''}"><kbd>${k + 1}</kbd>${k === hideK ? '？？？' : showW ? ko(o[0]) : esc(o[1])}</button>`).join('') + '</div>';
   const sec = questionSec(); fx.hide = fx.freeze = fx.gone = fx.glow = false;
+  // ヒント（MP2：まちがいを 2つ けす）・にげる
+  const tools = document.createElement('div'); tools.className = 'row qtools';
+  tools.innerHTML = `<button type="button" class="mini" id="qHint"${mp >= 2 ? '' : ' disabled'}>ヒント（MP2）まちがいを 2つ けす</button>` + (quizFlee ? `<button type="button" class="mini" id="qFlee">${quizFlee === 'stage' ? 'ステージから にげる' : 'にげる'}</button>` : '');
+  acts.append(tools);
   const btns = [...acts.querySelectorAll('.choices button')];
+  $('qHint').onclick = () => { if (mp < 2) return; mp -= 2; hud(); sfx('card'); shuffle(btns.filter(b => opts[+b.dataset.k][0] !== word.w && !b.disabled)).slice(0, 2).forEach(b => { b.disabled = true; b.classList.add('gone'); }); $('qHint').disabled = true; };
+  if (quizFlee) btns.push($('qFlee'));
   btns.find(b => !b.disabled)?.focus({ preventScroll: true });
-  const k = await timedPick(btns, sec);
+  const k0 = await timedPick(btns, sec); tools.remove();
+  if (quizFlee && k0 === btns.length - 1) return 'flee';
+  const k = k0; if (quizFlee) btns.pop();
   btns.forEach(b => b.disabled = true);
   const ok = k >= 0 && opts[k][0] === word.w;
-  noteWord(word.w, ok); if (ok) dailyHit(); combo = ok ? combo + 1 : 0;
+  noteWord(word.w, ok); if (ok) { dailyHit(); mpTick(); } combo = ok ? combo + 1 : 0;
   if (k >= 0) btns[k].classList.add(ok ? 'good' : 'bad');
   btns[opts.findIndex(o => o[0] === word.w)].classList.add('good');
   if (!ok) { sfx('miss'); await say(`${k < 0 ? '時間ぎれ！' : 'ちがう！'}　${ko(word.w)} ＝ ${esc(word.m)}`); await sleep(700); }
@@ -834,7 +856,13 @@ async function encounter(word, i, n, field) {
     } else if (c === 'fight') {
       const rr0 = (save.rv || {})[word.w], revNow = round === 0 && rr0 && rr0.rq != null && rr0.rq <= (save.qn || 0);
       const kd = revNow ? 1 : round === 0 ? (save.cards[word.w] && word.s && Math.random() < .35 ? 3 : 0) : (word.s && Math.random() < .5 ? 3 : 2);
-      const ok = await quizWord(word, kd); round++; if (revNow) tagAt(word.w);
+      quizFlee = field ? 'field' : 'stage'; const ok = await quizWord(word, kd); quizFlee = null;
+      if (ok === 'flee') {
+        if (!field) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ステージから にげだした…'); await sleep(500); return 'leave'; }
+        if (Math.random() < .75) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('うまく にげきれた！'); await sleep(500); return 'fled'; }
+        await say('しかし まわりこまれてしまった！'); await sleep(300); if (!await enemyTurn(E)) return false; continue;
+      }
+      round++; if (revNow) tagAt(word.w);
       { const r = (save.rv || {})[word.w]; if (r) { if (revNow) delete r.rq; else if (ok && r.rq == null && !r.rd) { r.rq = (save.qn || 0) + 6; r.rd = 1; } } }
       E.lastOk = ok;
       if (ok) {
@@ -849,7 +877,7 @@ async function encounter(word, i, n, field) {
           await sleep(400); await gainExp(E.exp);
           return true;
         }
-      } else { first = false; miss++; await say('カエルの こうげきは はずれた…'); await sleep(300); }
+      } else { first = false; miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300); }
     }
     if (!await enemyTurn(E)) return false;
   }
@@ -882,8 +910,8 @@ async function bossFight(words) {
       if (c === 'flee') { await say('ボスからは にげられない！'); await sleep(400); }
       else if (c === 'fight' && E.p2 && reorderToks(q) && Math.random() < .5) {
         const ok2 = await reorderOnce(q, reorderToks(q));
-        if (ok2) { ok = true; E.lastOk = true; dailyHit(); combo++; if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
-        else { miss++; sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); }
+        if (ok2) { ok = true; E.lastOk = true; dailyHit(); combo++; mpTick(); if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
+        else { miss++; combo = 0; sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); }
       }
       else if (c === 'fight') {
         const gone = new Set(fx.gone ? shuffle(H.filter(x => !right(x))).slice(0, 2) : []), hint = fx.hint && !fx.forget, glow = fx.glow;
@@ -896,13 +924,13 @@ async function bossFight(words) {
         const k = await timedPick(btns, sec);
         btns.forEach(b => b.disabled = true);
         if (k >= 0 && right(H[k])) {
-          ok = true; E.lastOk = true; dailyHit(); combo++; if (!q.free) noteWord(q.w, true);
+          ok = true; E.lastOk = true; dailyHit(); combo++; mpTick(); if (!q.free) noteWord(q.w, true);
           acts.querySelector('.spell').outerHTML = spellHTML(q, true);
           speak(q.s.replace('＿＿', q.a));
           const left = qs.length - qi, d = Math.ceil(E.hp / left);
           await heroHit(E, d, save.cards[H[k].w]?.lv === 2);
         } else {
-          miss++; if (k >= 0) btns[k].classList.add('shake'); sfx('miss');
+          miss++; combo = 0; if (k >= 0) btns[k].classList.add('shake'); sfx('miss');
           const cc = H[k];
           await say(k < 0 ? '時間ぎれ！　こうげきは とどかなかった。' : cc.m ? `${ko(cc.w)}（${esc(cc.m)}）は 合わない…` : `${ko(cc.w)} は 合わない…`);
           await sleep(500);
@@ -934,6 +962,7 @@ async function startStage(s) {
     const r = await encounter(ws[i], i, ws.length);
     if (r === false) return defeat();
     if (r === 'fled') { ws.push(ws[i]); ws.splice(i, 1); i--; }
+    if (r === 'leave') { store(); return goMap(); }
   }
   if (!await bossFight(stageWords)) return defeat();
   return clearStage();
@@ -1264,22 +1293,55 @@ async function bossPhase2(E) {
   sfx('appear'); shakeT = 16; foe.flash = performance.now() + 900;
   await say(`${esc(E.name)}の ようすが かわった！　こうげきが はげしく なった。じゅもんを ばらばらに してくるぞ！`); await sleep(500);
 }
-async function reorderOnce(q, toks) {
-  let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k)) pool.reverse();
+// 並べかえ（2か所で 使う）：タップで 下に つなげる・ドラッグで すきな 場所に 入れる／入れかえる・上の カードを タップで もどす
+async function reorderPick(toks, label, sep, hintText) {
+  let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k) && toks.length > 1) pool.reverse();
   const built = [];
-  msgEl.innerHTML = `ボスが じゅもんを ばらばらにした！<span class="tr">${esc(q.t || '正しい じゅんばんに ならべよう')}</span>`;
-  await new Promise(res => {
+  return await new Promise(res => {
     const draw = () => {
-      acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ</span><span class="built">${built.map(x => esc(x.t)).join(' ') || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">訳を見る</button></div>`;
-      acts.querySelectorAll('.tile').forEach(b => b.onclick = () => { sfx('sel'); const x = pool[+b.dataset.k]; if (x.used) return; x.used = true; built.push(x); if (pool.every(p => p.used)) return res(); draw(); });
+      const full = pool.every(p => p.used);
+      acts.innerHTML = `<div class="spell ko"><span class="lab">${label}</span><div class="slots">${built.map((x, i) => `<button type="button" class="chip ko" data-i="${i}">${esc(x.t)}</button>`).join('') || '<span class="slothint">ここに ならべる（ドラッグで 入れかえ）</span>'}</div></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="okR" class="${full ? 'primary' : ''}"${full ? '' : ' disabled'}>けってい</button><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintR"${mp >= 2 ? '' : ' disabled'}>ヒント（MP2）</button><button type="button" id="hintT">訳を見る</button></div>`;
+      acts.querySelectorAll('.tile:not(.used)').forEach(b => drag(b, () => add(pool[+b.dataset.k], built.length), idx => add(pool[+b.dataset.k], idx)));
+      acts.querySelectorAll('.chip').forEach(b => drag(b, () => { const x = built.splice(+b.dataset.i, 1)[0]; x.used = false; sfx('sel'); draw(); }, idx => { const i = +b.dataset.i, x = built.splice(i, 1)[0]; built.splice(idx > i ? idx - 1 : idx, 0, x); sfx('sel'); draw(); }, () => { const x = built.splice(+b.dataset.i, 1)[0]; x.used = false; draw(); }));
       $('undo').onclick = () => { const x = built.pop(); if (x) x.used = false; draw(); };
-      $('hintT').onclick = () => { msgEl.innerHTML = `<span class="tr">${esc(q.t || '')}</span>`; };
+      $('okR').onclick = () => { if (pool.every(p => p.used)) res(built.map(x => x.t)); };
+      $('hintT').onclick = () => { msgEl.innerHTML = `<span class="tr">${esc(hintText || '')}</span>`; };
+      $('hintR').onclick = () => { if (mp < 2) return; mp -= 2; hud(); sfx('card'); let n = 0; while (n < built.length && built[n].t === toks[n]) n++; built.splice(n).forEach(x => x.used = false); const nx = pool.find(p => !p.used && p.t === toks[n]); if (nx) { nx.used = true; built.push(nx); } draw(); };
     };
+    const add = (x, idx) => { if (!x || x.used) return; x.used = true; built.splice(idx, 0, x); sfx('sel'); draw(); };
+    // ドラッグ（指でも マウスでも）。うごかさなければ タップ
+    const drag = (el, onTap, onDrop, onOut) => {
+      el.onpointerdown = e => {
+        e.preventDefault(); const sx = e.clientX, sy = e.clientY; let ghost = null, moved = false;
+        const mv = ev => {
+          if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) { moved = true; ghost = el.cloneNode(true); ghost.className += ' ghost'; document.body.append(ghost); el.classList.add('dragging'); }
+          if (ghost) { ghost.style.left = ev.clientX + 'px'; ghost.style.top = ev.clientY + 'px'; mark(ev); }
+        };
+        const up = ev => {
+          removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+          if (ghost) ghost.remove(); el.classList.remove('dragging');
+          if (!moved) return onTap();
+          const idx = dropIndex(ev); if (idx != null) onDrop(idx); else if (onOut) onOut(); else draw();
+        };
+        addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+      };
+    };
+    const dropIndex = ev => {
+      const box = acts.querySelector('.spell'), r = box.getBoundingClientRect();
+      if (ev.clientX < r.left - 10 || ev.clientX > r.right + 10 || ev.clientY < r.top - 14 || ev.clientY > r.bottom + 14) return null;
+      const chips = [...acts.querySelectorAll('.chip')];
+      for (let i = 0; i < chips.length; i++) { const c = chips[i].getBoundingClientRect(); if (ev.clientY < c.bottom + 4 && (ev.clientY < c.top - 4 || ev.clientX < c.left + c.width / 2)) return i; }
+      return chips.length;
+    };
+    const mark = ev => { acts.querySelectorAll('.chip').forEach(c => c.classList.remove('insL')); const i = dropIndex(ev), chips = acts.querySelectorAll('.chip'); if (i != null && chips[i]) chips[i].classList.add('insL'); };
     draw();
   });
-  acts.querySelector('.tiles')?.remove(); acts.querySelector('.row')?.remove();
-  const ans = built.map(x => x.t).join(' '), ok = ans === toks.join(' ');
-  acts.querySelector('.built').textContent = ans; if (ok) acts.querySelector('.built').classList.add('okk');
+}
+async function reorderOnce(q, toks) {
+  msgEl.innerHTML = `ボスが じゅもんを ばらばらにした！<span class="tr">${esc(q.t || '正しい じゅんばんに ならべよう')}</span>`;
+  const got = await reorderPick(toks, 'ならべかえ', ' ', q.t);
+  const ans = got.join(' '), ok = ans === toks.join(' ');
+  acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ</span><span class="built${ok ? ' okk' : ''}">${esc(ans)}</span></div>`;
   return ok;
 }
 // ---------- ③ ひとっとび ----------
@@ -1487,6 +1549,7 @@ async function fieldFight() {
   sfx('appear'); await say(rr && rr.x > 0 ? '草むらから まものが とびだしてきた！<span class="tr">前に まちがえた ことばの まものだ。ふくしゅうの チャンス！</span>' : '草むらから まものが とびだしてきた！'); await sleep(300);
   const r = await encounter(w, 0, 1, true);
   if (r === false) return defeat(true);
+  if (r === 'fled') { store(); await sleep(200); return goMap(); }
   me.cnt.field = (me.cnt.field || 0) + 1; store(); checkMissions();
   await sleep(300); return goMap();
 }
@@ -1499,7 +1562,8 @@ function pathTo(tx, ty) {
   return path;
 }
 let held = null; // 押しっぱなしの 方向（キー・十字ボタン）
-const WALK = () => scene === 'map' || scene === 'town';
+let chatAlly = null; // マップの上で 話しかけてくる なかま
+const WALK = () => (scene === 'map' || scene === 'town') && !chatAlly;
 function holdStart(d) { held = d; if (!walking && WALK()) walkPath([]); }
 function holdEnd(d) { if (!d || (held && held[0] === d[0] && held[1] === d[1])) held = null; }
 async function walkPath(path) {
@@ -1855,7 +1919,7 @@ async function dGuard(w, i, n) {
       save.dw = save.dw || {}; save.dw[w.w] = w.m; store(); hud();
       await say(`${ko(w.w)}（${ko(w.f)}）＝ ${esc(w.m)}　おぼえた！　コイン +1`); await sleep(500); return true;
     }
-    await say(`ちがう！「${esc(opts[k][1])}」は ${ko(opts[k][0])}。`); await foeAttack(); hurt(Math.ceil(MAXH * .18)); dmiss++;
+    await say(`ちがう！「${esc(opts[k][1])}」は ${ko(opts[k][0])}。`); await foeAttack(); hurt(Math.ceil(MAXH * .18)); dmiss++; combo = 0;
     if (hearts <= 0) return false;
     opts.splice(k, 1);
   }
@@ -1893,7 +1957,7 @@ async function dungeon(di) {
           await anim(600, p => { hero.dx = p * 70; hero.dy = -Math.abs(Math.sin(p * Math.PI * 3)) * 4; }); hero.dx = 0; hero.dy = 0;
           break;
         }
-        sfx('dmg'); hero.flash = performance.now() + 400; shakeT = 10; hurt(Math.ceil(MAXH * .18)); dmiss++;
+        sfx('dmg'); hero.flash = performance.now() + 400; shakeT = 10; hurt(Math.ceil(MAXH * .18)); dmiss++; combo = 0;
         await say(`バチッ！ ${ko(opts[j])} では ひらかない…`);
         if (hearts <= 0) return dDefeat(di);
         opts.splice(j, 1);
@@ -1911,7 +1975,7 @@ async function dungeon(di) {
         const j = await new Promise(r => box.querySelectorAll('button').forEach(bt => bt.onclick = () => { sfx('sel'); r(bt.dataset.j); }));
         if (j === 'jp') { jp = !jp; continue; }
         if (opts[+j][2]) { dprop.chest = 'open'; sfx('win'); me.coins = (me.coins || 0) + 3; store(); hud(); burst(236, GY - 20, ['#ffd23f', '#fff', '#ffe9a0'], 24); await say(`宝箱が あいた！　コイン +3　（${esc(q.oj[0])}）`); await sleep(900); break; }
-        dprop.chest = 'mimic'; sfx('dmg'); shakeT = 10; hero.flash = performance.now() + 400; hurt(Math.ceil(MAXH * .18)); dmiss++;
+        dprop.chest = 'mimic'; sfx('dmg'); shakeT = 10; hero.flash = performance.now() + 400; hurt(Math.ceil(MAXH * .18)); dmiss++; combo = 0;
         await say('ミミックだった！　ガブッ！'); await sleep(500); dprop.chest = 'closed';
         if (hearts <= 0) return dDefeat(di);
         opts.splice(+j, 1);
@@ -1928,28 +1992,16 @@ async function dungeon(di) {
   for (const F of fin) {
     const toks = F.toks || F.s.split(/\s+/), sep = (D.lang === 'zh' ? '' : ' '); let ok = false;
     while (!ok) {
-      let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k) && toks.length > 1) pool.reverse();
-      const built = [];
       msgEl.innerHTML = `ならべかえよう！<span class="tr">${esc(st.floors[F.i].ja || '')}</span>`;
-      const draw = () => {
-        acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ（${F.i + 1}かいの石版の文）</span><span class="built">${built.map(x => esc(x.t)).join(sep) || '　'}</span></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintT">石版の訳を見る</button></div>`;
-      };
-      draw();
-      await new Promise(res => {
-        const bind = () => {
-          acts.querySelectorAll('.tile').forEach(b => b.onclick = () => { sfx('sel'); const x = pool[+b.dataset.k]; if (x.used) return; x.used = true; built.push(x); if (pool.every(p => p.used)) return res(); draw(); bind(); });
-          $('undo').onclick = () => { const x = built.pop(); if (x) x.used = false; draw(); bind(); };
-          $('hintT').onclick = () => { msgEl.innerHTML = `<span class="tr">${esc(st.floors[F.i].ja)}</span>`; };
-        };
-        bind();
-      });
-      const ans = built.map(x => x.t).join(sep);
-      acts.querySelector('.built').textContent = ans;
+      const got = await reorderPick(toks, `ならべかえ（${F.i + 1}かいの石版の文）`, sep, st.floors[F.i].ja);
+      const ans = got.join(sep);
+      acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ（${F.i + 1}かいの石版の文）</span><span class="built">${esc(ans)}</span></div>`;
+
       if (ans === toks.join(sep)) {
         ok = true; acts.querySelector('.built').classList.add('okk'); speak(F.s);
         await heroAttack(100); foe.hp--; await say('文が つながった！　こうげき！'); await sleep(900);
       } else {
-        sfx('miss'); dmiss++; await say(`ちがう じゅんばんだ…　正しくは「${ko(F.s)}」`); await foeAttack(); hurt(Math.ceil(MAXH * .18));
+        sfx('miss'); dmiss++; combo = 0; await say(`ちがう じゅんばんだ…　正しくは「${ko(F.s)}」`); await foeAttack(); hurt(Math.ceil(MAXH * .18));
         if (hearts <= 0) return dDefeat(di);
         await sleep(1400);
       }
@@ -2057,7 +2109,7 @@ async function yatai() {
       box.querySelector('button').focus({ preventScroll: true });
       const j = await new Promise(r => box.querySelectorAll('button').forEach(b => b.onclick = () => { sfx('sel'); r(+b.dataset.j); }));
       if (opts[j] === right) { if (!right.ja) speak(right.k); else { used.push({ k: right.price, j: right.k }); sfx('card'); return; } used.push(right); sfx('card'); return; }
-      miss++; sfx('miss'); shakeT = 4;
+      miss++; combo = 0; sfx('miss'); shakeT = 4;
       await say(`${esc(YT.ownerName)}「${ko(YT.huh || '네?')}」　${esc(onWrong(opts[j]))}`); await sleep(900);
       opts.splice(j, 1);
     }
@@ -2183,7 +2235,7 @@ async function allyChat() {
   const owned = Object.keys(save.cards).filter(w => byW[w] && !byW[w].free).map(w => byW[w]);
   const kind = owned.length < 3 ? 0 : Math.random() < .3 ? 0 : Math.random() < .55 ? 1 : 2;
   me.cnt.chat = (me.cnt.chat || 0) + 1; store();
-  talkSet(al.id);
+  held = null; chatAlly = { id: al.id, t0: performance.now() }; sfx('sel');
   if (kind === 0) { await say(`<b>${esc(al.name)}</b>「${esc(pick(CHAT_AREA[th % 6]))}」`); await buttons(['▶ つぎへ']); }
   else if (kind === 1) { const w = reviewPick(owned); speak(w.w); await say(`<b>${esc(al.name)}</b>「${pick(CHAT_TIP[al.id] || CHAT_TIP.megane)(ko(w.w), esc(w.m))}」`); await buttons(['▶ つぎへ']); }
   else {
@@ -2193,7 +2245,7 @@ async function allyChat() {
     else await say(`<b>${esc(al.name)}</b>「そっか、「${ko(w.w)}」は「${esc(w.m)}」だったね。いっしょに 覚えよう！」`);
     await buttons(['▶ つぎへ']);
   }
-  foe.vis = false; checkMissions(); renderMap();
+  chatAlly = null; checkMissions(); renderMap();
 }
 
 // ---------- ⑧ 家・へやづくり（家具に ことばの 名前が つく） ----------
@@ -2329,7 +2381,18 @@ function drawBossFx(t) {
 function drawMapHero(t) {
   if (scene === 'map') drawRustle();
   drawMapHeroBody(t);
-  if (scene === 'map') { grassFront(); drawExcl(); }
+  if (scene === 'map') { grassFront(); drawExcl(); drawChatAlly(); }
+}
+function drawChatAlly() {
+  if (!chatAlly) return; const sp = SPR[chatAlly.id] && SPR[chatAlly.id][0]; if (!sp) return;
+  const e = Math.min(1, (performance.now() - chatAlly.t0) / 250), side = pos.x > 1 ? -1 : 1, sc = 13 / sp.height * 1.6, w = sp.width * sc, h = sp.height * sc;
+  const x = pos.x * TS + 8 + side * (6 + 10 * e), y = MY + pos.y * TS + 15;
+  cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, 4.5, 1.5, 0, 0, 7); cx.fill();
+  cx.drawImage(sp, x - w / 2, y - h - Math.abs(Math.sin(performance.now() / 180)) * 1.2, w, h);
+  // ふきだし
+  const bx = x + side * 4, by = y - h - 13, dots = '・'.repeat(1 + ((performance.now() / 300 | 0) % 3));
+  toonShape(cx, rrP(bx - 11, by - 7, 22, 12, 5), '#fff', .8, .9); toonShape(cx, P(c => { c.moveTo(bx - 2, by + 4.5); c.lineTo(bx + side * 1 - 1, by + 9); c.lineTo(bx + 3, by + 4.5); c.closePath(); }), '#fff', 0, .9);
+  cx.fillStyle = INK; cx.font = '800 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(dots, bx, by - 1);
 }
 function drawMapHeroBody(t) {
   const hs = SPR.hero && SPR.hero[0];
@@ -2453,5 +2516,6 @@ function start(d) {
   sprReady.then(title);
 }
 const hot = window.claude?.hot;
-hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+const boot = d => { let done = false; const go = () => { if (done) return; done = true; start(d); if (cSave) cloudPush(); }; setTimeout(go, 6000); cloudLoad().catch(() => {}).finally(go); };
+hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
 }
