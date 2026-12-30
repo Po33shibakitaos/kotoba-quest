@@ -752,7 +752,7 @@ function timedPick(btns, sec) {
 }
 // コンボ：つづけて 正解すると こうげきが 強くなる（まちがえると 0に もどる）
 let combo = 0, mpCount = 0, quizFlee = null;
-function mpTick() { if (++mpCount >= 3) { mpCount = 0; if (mp < MAXM) { mp++; hud(); toast('MPが 1 かいふく！'); } } }
+function mpTick() { if (++mpCount >= 3) { mpCount = 0; if (mp < MAXM) { const n = Math.min(combo >= 10 ? 3 : combo >= 5 ? 2 : 1, MAXM - mp); mp += n; hud(); toast(`MPが ${n} かいふく！${combo >= 5 ? `（${combo}れんぞく ボーナス）` : ''}`); } } }
 const comboMul = () => 1 + Math.min(Math.max(combo - 1, 0), 4) * .15;
 function questionSec() { let s = 20; if (fx.freeze) s = 10; return s; }
 // まものとの1問。kind 0=単語→意味 1=意味→単語 2=聞きとり
@@ -782,7 +782,7 @@ async function quizWord(word, kind) {
   const k = k0; if (quizFlee) btns.pop();
   btns.forEach(b => b.disabled = true);
   const ok = k >= 0 && opts[k][0] === word.w;
-  noteWord(word.w, ok); if (ok) { dailyHit(); mpTick(); } combo = ok ? combo + 1 : 0;
+  noteWord(word.w, ok); combo = ok ? combo + 1 : 0; if (ok) { dailyHit(); mpTick(); }
   if (k >= 0) btns[k].classList.add(ok ? 'good' : 'bad');
   btns[opts.findIndex(o => o[0] === word.w)].classList.add('good');
   if (!ok) { sfx('miss'); await say(`${k < 0 ? '時間ぎれ！' : 'ちがう！'}　${ko(word.w)} ＝ ${esc(word.m)}`); await sleep(700); }
