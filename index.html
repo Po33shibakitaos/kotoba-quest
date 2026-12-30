@@ -216,7 +216,7 @@ button:active:not(:disabled){transform:translateY(3px);box-shadow:0 2px 0 var(--
   var sel = 'ko-k2j'; try { sel = localStorage.getItem('wq_sel') || sel; } catch (e) {}
   if (!window.WQ_INDEX.some(function (x) { return x.lang + '-' + x.id === sel; })) sel = 'ko-k2j';
   document.documentElement.dataset.lang = sel.split('-')[0];
-  var list = ['data/' + sel + '.js']; list.push('data-' + sel.split('-')[0] + '-yatai.js'); list.push('game.js');
+  var list = ['data/' + sel + '.js']; list.push('data-' + sel.split('-')[0] + '-yatai.js'); list.push('game.js?v=' + Date.now());
   (function next() { var f = list.shift(); if (!f) return; var s = document.createElement('script'); s.src = f; s.onload = s.onerror = next; document.body.appendChild(s); })();
 })();
 </script>
