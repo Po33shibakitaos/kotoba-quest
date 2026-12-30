@@ -741,10 +741,10 @@ async function quizWord(word, kind) {
   const sec = questionSec(); fx.hide = fx.freeze = fx.gone = fx.glow = false;
   // ヒント（MP2：まちがいを 2つ けす）・にげる
   const tools = document.createElement('div'); tools.className = 'row qtools';
-  tools.innerHTML = `<button type="button" class="mini" id="qHint"${mp >= 2 ? '' : ' disabled'}>ヒント（MP2）まちがいを 2つ けす</button>` + (quizFlee ? `<button type="button" class="mini" id="qFlee">${quizFlee === 'stage' ? 'ステージから にげる' : 'にげる'}</button>` : '');
+  tools.innerHTML = `<button type="button" class="mini" id="qHint"${mp >= 2 && !fx.forget ? '' : ' disabled'}>${fx.forget ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2つ けす'}</button>` + (quizFlee ? `<button type="button" class="mini" id="qFlee">${quizFlee === 'stage' ? 'ステージから にげる' : 'にげる'}</button>` : '');
   acts.append(tools);
   const btns = [...acts.querySelectorAll('.choices button')];
-  $('qHint').onclick = () => { if (mp < 2) return; mp -= 2; hud(); sfx('card'); shuffle(btns.filter(b => opts[+b.dataset.k][0] !== word.w && !b.disabled)).slice(0, 2).forEach(b => { b.disabled = true; b.classList.add('gone'); }); $('qHint').disabled = true; };
+  $('qHint').onclick = () => { if (mp < 2 || fx.forget) return; mp -= 2; hud(); sfx('card'); shuffle(btns.filter(b => b.dataset.k != null && opts[+b.dataset.k][0] !== word.w && !b.disabled)).slice(0, 2).forEach(b => { b.disabled = true; b.classList.add('gone'); }); $('qHint').disabled = true; };
   if (quizFlee) btns.push($('qFlee'));
   btns.find(b => !b.disabled)?.focus({ preventScroll: true });
   const k0 = await timedPick(btns, sec); tools.remove();
@@ -909,19 +909,28 @@ async function bossFight(words) {
       E.lastOk = false;
       if (c === 'flee') { await say('ボスからは にげられない！'); await sleep(400); }
       else if (c === 'fight' && E.p2 && reorderToks(q) && Math.random() < .5) {
-        const ok2 = await reorderOnce(q, reorderToks(q));
+        const ok2 = await reorderOnce(q, reorderToks(q)); fx.forget = false;
+        if (ok2 === 'flee') { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ボスから にげだした…'); await sleep(500); return 'leave'; }
         if (ok2) { ok = true; E.lastOk = true; dailyHit(); combo++; mpTick(); if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
         else { miss++; combo = 0; sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); }
       }
       else if (c === 'fight') {
         const gone = new Set(fx.gone ? shuffle(H.filter(x => !right(x))).slice(0, 2) : []), hint = fx.hint && !fx.forget, glow = fx.glow;
-        const hideK = fx.hide ? Math.random() * H.length | 0 : -1; const sec = fx.freeze ? 12 : 25;
+        const hideK = fx.hide ? Math.random() * H.length | 0 : -1; const sec = fx.freeze ? 12 : 25, forgot = fx.forget;
         fx.gone = fx.hint = fx.glow = fx.hide = fx.freeze = fx.forget = false;
         acts.innerHTML = spellHTML(q).replace('</div>', hint ? `<span class="tr">ヒント：${esc(q.t)}</span></div>` : '</div>') + '<div class="hand">' + H.map((c, k) => `<button type="button" class="card${c.opt ? ' opt' : ''}${save.cards[c.w]?.lv === 2 ? ' lv2' : ''}${c.opt || words.includes(c) ? '' : ' old'}${glow && right(c) ? ' glow' : ''}" data-k="${k}"${gone.has(c) ? ' disabled' : ''}><span class="ko">${k === hideK ? '？？？' : esc(c.w)}</span>${c.m && k !== hideK ? `<small>${esc(c.m)}</small>` : ''}</button>`).join('') + '</div>';
         msgEl.innerHTML = q.free ? 'ボスが ことばの札を ばらまいた！　空欄に合う札は どれ？' : q === review ? '前に手に入れたカードの出番だ！' : 'どのカードを出す？';
+        // ヒント（MP2：まちがいを 2まい けして 訳を 見せる）・にげる
+        const tools = document.createElement('div'); tools.className = 'row qtools';
+        tools.innerHTML = `<button type="button" class="mini" id="bHint"${mp >= 2 && !forgot ? '' : ' disabled'}>${forgot ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2まい けす・訳'}</button><button type="button" class="mini" id="bFlee">ステージから にげる</button>`;
+        acts.append(tools);
         const btns = [...acts.querySelectorAll('.card')];
+        $('bHint').onclick = () => { if (mp < 2 || forgot) return; mp -= 2; hud(); sfx('card'); shuffle(btns.slice(0, H.length).filter((b, i) => !right(H[i]) && !b.disabled)).slice(0, 2).forEach(b => { b.disabled = true; b.classList.add('gone'); }); if (q.t) acts.querySelector('.spell').insertAdjacentHTML('beforeend', `<span class="tr">ヒント：${esc(q.t)}</span>`); $('bHint').disabled = true; };
+        btns.push($('bFlee'));
         btns.find(b => !b.disabled)?.focus({ preventScroll: true });
-        const k = await timedPick(btns, sec);
+        const k0 = await timedPick(btns, sec); tools.remove();
+        if (k0 === btns.length - 1) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ボスから にげだした…'); await sleep(500); return 'leave'; }
+        btns.pop(); const k = k0;
         btns.forEach(b => b.disabled = true);
         if (k >= 0 && right(H[k])) {
           ok = true; E.lastOk = true; dailyHit(); combo++; mpTick(); if (!q.free) noteWord(q.w, true);
@@ -964,7 +973,7 @@ async function startStage(s) {
     if (r === 'fled') { ws.push(ws[i]); ws.splice(i, 1); i--; }
     if (r === 'leave') { store(); return goMap(); }
   }
-  if (!await bossFight(stageWords)) return defeat();
+  const br = await bossFight(stageWords); if (br === 'leave') { store(); return goMap(); } if (!br) return defeat();
   return clearStage();
 }
 async function clearStage() {
@@ -1294,19 +1303,21 @@ async function bossPhase2(E) {
   await say(`${esc(E.name)}の ようすが かわった！　こうげきが はげしく なった。じゅもんを ばらばらに してくるぞ！`); await sleep(500);
 }
 // 並べかえ（2か所で 使う）：タップで 下に つなげる・ドラッグで すきな 場所に 入れる／入れかえる・上の カードを タップで もどす
+let reorderFlee = false;
 async function reorderPick(toks, label, sep, hintText) {
   let pool = shuffle(toks.map((t, k) => ({ t, k }))); if (pool.every((x, k) => x.k === k) && toks.length > 1) pool.reverse();
   const built = [];
   return await new Promise(res => {
     const draw = () => {
       const full = pool.every(p => p.used);
-      acts.innerHTML = `<div class="spell ko"><span class="lab">${label}</span><div class="slots">${built.map((x, i) => `<button type="button" class="chip ko" data-i="${i}">${esc(x.t)}</button>`).join('') || '<span class="slothint">ここに ならべる（ドラッグで 入れかえ）</span>'}</div></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="okR" class="${full ? 'primary' : ''}"${full ? '' : ' disabled'}>けってい</button><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintR"${mp >= 2 ? '' : ' disabled'}>ヒント（MP2）</button><button type="button" id="hintT">訳を見る</button></div>`;
+      acts.innerHTML = `<div class="spell ko"><span class="lab">${label}</span><div class="slots">${built.map((x, i) => `<button type="button" class="chip ko" data-i="${i}">${esc(x.t)}</button>`).join('') || '<span class="slothint">ここに ならべる（ドラッグで 入れかえ）</span>'}</div></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="okR" class="${full ? 'primary' : ''}"${full ? '' : ' disabled'}>けってい</button><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintR"${mp >= 2 && !fx.forget ? '' : ' disabled'}>${fx.forget ? 'ヒントは わすれさせられた' : 'ヒント（MP2）'}</button><button type="button" id="hintT">訳を見る</button>${reorderFlee ? '<button type="button" id="fleeR">ステージから にげる</button>' : ''}</div>`;
+      if ($('fleeR')) $('fleeR').onclick = () => res('flee');
       acts.querySelectorAll('.tile:not(.used)').forEach(b => drag(b, () => add(pool[+b.dataset.k], built.length), idx => add(pool[+b.dataset.k], idx)));
       acts.querySelectorAll('.chip').forEach(b => drag(b, () => { const x = built.splice(+b.dataset.i, 1)[0]; x.used = false; sfx('sel'); draw(); }, idx => { const i = +b.dataset.i, x = built.splice(i, 1)[0]; built.splice(idx > i ? idx - 1 : idx, 0, x); sfx('sel'); draw(); }, () => { const x = built.splice(+b.dataset.i, 1)[0]; x.used = false; draw(); }));
       $('undo').onclick = () => { const x = built.pop(); if (x) x.used = false; draw(); };
       $('okR').onclick = () => { if (pool.every(p => p.used)) res(built.map(x => x.t)); };
       $('hintT').onclick = () => { msgEl.innerHTML = `<span class="tr">${esc(hintText || '')}</span>`; };
-      $('hintR').onclick = () => { if (mp < 2) return; mp -= 2; hud(); sfx('card'); let n = 0; while (n < built.length && built[n].t === toks[n]) n++; built.splice(n).forEach(x => x.used = false); const nx = pool.find(p => !p.used && p.t === toks[n]); if (nx) { nx.used = true; built.push(nx); } draw(); };
+      $('hintR').onclick = () => { if (mp < 2 || fx.forget) return; mp -= 2; hud(); sfx('card'); let n = 0; while (n < built.length && built[n].t === toks[n]) n++; built.splice(n).forEach(x => x.used = false); const nx = pool.find(p => !p.used && p.t === toks[n]); if (nx) { nx.used = true; built.push(nx); } draw(); };
     };
     const add = (x, idx) => { if (!x || x.used) return; x.used = true; built.splice(idx, 0, x); sfx('sel'); draw(); };
     // ドラッグ（指でも マウスでも）。うごかさなければ タップ
@@ -1339,7 +1350,8 @@ async function reorderPick(toks, label, sep, hintText) {
 }
 async function reorderOnce(q, toks) {
   msgEl.innerHTML = `ボスが じゅもんを ばらばらにした！<span class="tr">${esc(q.t || '正しい じゅんばんに ならべよう')}</span>`;
-  const got = await reorderPick(toks, 'ならべかえ', ' ', q.t);
+  reorderFlee = true; const got = await reorderPick(toks, 'ならべかえ', ' ', q.t); reorderFlee = false;
+  if (got === 'flee') return 'flee';
   const ans = got.join(' '), ok = ans === toks.join(' ');
   acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ</span><span class="built${ok ? ' okk' : ''}">${esc(ans)}</span></div>`;
   return ok;
@@ -1439,6 +1451,7 @@ async function uraBoss() {
   await cutscene([[null, '', 'かげの塔。いちばん 上に、黒い かげが まっている。'], ['aiai', 'かげのアイアイ', 'わたしは アイアイの まよいから 生まれた かげ…　おまえの ことば、ためさせて もらう！']]);
   scene = 'battle'; hero.vis = true; hero.dx = 0; hero.dy = 0; foe.vis = false; amb.length = 0; parts.length = 0; clearOv(); hud(); fx = {}; miss = 0;
   area = 5; ura = 1; const r = await bossFight(words); ura = 0;
+  if (r === 'leave') { store(); return village(); }
   if (!r) return defeat(true);
   me.cnt.ura = (me.cnt.ura || 0) + 1; const c = 100 + me.cnt.ura * 20; me.coins = (me.coins || 0) + c; me.items.ishi += 3; store(); hud(); checkTitles();
   await cutscene([['aiai', 'かげのアイアイ', '…みごとだ。おまえの ことばは ほんものだ。'], [null, '', `かげが きえていく。コイン ${c}・ひかりの石 ×3 を 手に入れた！`]]);
