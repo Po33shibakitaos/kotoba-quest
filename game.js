@@ -475,6 +475,7 @@ function frame(t) {
   if (shakeT > 0 && !reduce) { cx.translate((Math.random() * 6 - 3) | 0, (Math.random() * 6 - 3) | 0); shakeT--; }
   if (scene === 'map') drawMap(t);
   else if (scene === 'town') drawTown(t);
+  else if (scene === 'shopin') drawShopIn(t);
   else if (scene === 'room') drawRoom(t);
   else {
     if (scene === 'dungeon' || scene === 'dlist') drawDungeon(t); else if (scene === 'yatai') drawYatai(t); else { cx.drawImage(BG[area], 0, 0); ambient(t); }
@@ -1034,6 +1035,11 @@ async function storyEnd() {
   scene = 'battle'; foe.vis = false;
 }
 // 村の人と 話す（学んでいる ことばの 問題に 答える）
+async function askTalk(id) {
+  const nm = CH[area].npc[id][0], done = talked(area, id);
+  msgEl.innerHTML = `<b>${esc(nm)}</b>が いる。${done ? '' : '<span class="tr">こまっている みたい…</span>'}`;
+  return (await buttons(['話しかける', 'やめる'])) === 0;
+}
 async function talkNpc(id) {
   const a = area, ch = CH[a], [name, line, thanks] = ch.npc[id];
   talkSet(id);
@@ -1069,10 +1075,11 @@ const NPCPOS = AREAS.map((_, a) => {
   });
   return out;
 });
-const npcAt = (x, y) => scene === 'town' ? (townF(x, y) || {}).k : Object.keys(NPCPOS[area] || {}).find(id => NPCPOS[area][id][0] === x && NPCPOS[area][id][1] === y);
+const npcHere = id => !(area === 0 && ROLE[id] && talked(0, id));
+const npcAt = (x, y) => scene === 'town' ? (townF(x, y) || {}).k : Object.keys(NPCPOS[area] || {}).find(id => npcHere(id) && NPCPOS[area][id][0] === x && NPCPOS[area][id][1] === y);
 function drawNpcs(t) {
   for (const [id, [tx, ty]] of Object.entries(NPCPOS[area] || {})) {
-    const sp = SPR[id] && SPR[id][0]; if (!sp) continue;
+    const sp = SPR[id] && SPR[id][0]; if (!sp || !npcHere(id)) continue;
     const w = sp.width / 2, h = sp.height / 2, x = tx * TS + 8, y = MY + ty * TS + 15;
     cx.fillStyle = '#00000044'; cx.fillRect(x - 5, y, 10, 2);
     cx.drawImage(sp, Math.round(x - w / 2), Math.round(y - h), w, h);
@@ -1439,7 +1446,7 @@ async function moveBy(dx, dy) {
   const nx = pos.x + dx, ny = pos.y + dy;
   if (nx === EAST[0] + 1 && ny === EAST[1]) return changeArea(1);
   if (nx === WEST[0] - 1 && ny === WEST[1]) return changeArea(-1);
-  const np = npcAt(nx, ny); if (np) { walkQueue = []; await talkNpc(np); return false; }
+  const np = npcAt(nx, ny); if (np) { walkQueue = []; held = null; if (await askTalk(np)) await talkNpc(np); else renderMap(true); return false; }
   const ci = chestAt(nx, ny); if (ci >= 0) { await openChest(ci); return false; }
   const t = tileAt(nx, ny);
   if (t === 2 || t === 4) { sfx('step'); return false; }
@@ -1729,12 +1736,48 @@ let keyHook = null;
 addEventListener('keydown', e => { if (keyHook && $('zukan').hidden) keyHook(e); });
 
 // ---------- 村（お店・宿屋・ずかん係） ----------
+// 役わりの ある 村人：さいしょは 草原の 道で 出会う。助けたあとは 村の お店の カウンターに いる
+const ROLE = { mogura: 'shop', inu: 'inn', kawauso: 'zk' };
+const met = id => talked(0, id) || areaOf(maxOpen()) > 0;
+let shopId = null;
 async function enterTown(id) {
-  scene = 'town'; clearOv(); parts.length = 0; amb.length = 0; hero.vis = true; hero.dx = 0; hero.dy = 0;
-  foe.id = id; [foe.s, foe.w] = SPR[id]; foe.sc = 1; foe.boss = false; foe.vis = true; foe.a = 1; foe.dx = 0; foe.max = 0; hud(); bgm('title');
+  scene = 'shopin'; shopId = id; clearOv(); parts.length = 0; amb.length = 0; hero.vis = false; foe.vis = false; hud(); bgm('title');
+  if (!met(id)) {
+    const nm = CH[0].npc[id][0];
+    await say(`だれも いない…<span class="tr">${esc(nm)}は 草原の 道で こまっているみたい。さがして 話しかけてみよう。</span>`);
+    await buttons(['村にもどる']); village(); return false;
+  }
+  return true;
+}
+// お店の 中の 絵（かべ・たな・カウンター・店の人）
+const SHOPIN = { mogura: { wall: '#f6d9a8', wall2: '#efc98c', sign: 'どうぐや', col: '#e8505b' }, inu: { wall: '#cfe6fb', wall2: '#b9d9f5', sign: 'やどや', col: '#4fa3e8' }, kawauso: { wall: '#e6d7f5', wall2: '#d8c3ef', sign: 'ずかん', col: '#9b6fc4' } };
+function drawShopIn(t) {
+  const S = SHOPIN[shopId] || SHOPIN.mogura;
+  cx.fillStyle = S.wall; cx.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x += 24) { cx.fillStyle = S.wall2; cx.fillRect(x, 0, 12, 108); }
+  // ゆか
+  cx.fillStyle = '#c89b62'; cx.fillRect(0, 108, W, H - 108); cx.strokeStyle = '#b0844f'; cx.lineWidth = 1; for (let y = 116; y < H; y += 12) { cx.beginPath(); cx.moveTo(0, y); cx.lineTo(W, y); cx.stroke(); }
+  cx.strokeStyle = INK; cx.lineWidth = LW; cx.beginPath(); cx.moveTo(0, 108); cx.lineTo(W, 108); cx.stroke();
+  // かんばん
+  toonShape(cx, rrP(W / 2 - 34, 8, 68, 18, 6), S.col, 1.2); cx.fillStyle = '#fff'; cx.font = '800 11px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(S.sign, W / 2, 17.5);
+  // かべの かざり（店ごとに）
+  if (shopId === 'mogura') { for (const sx of [22, 250]) { toonShape(cx, rrP(sx, 30, 52, 56, 3), '#a8743f', 1.2); for (let r = 0; r < 3; r++) { cx.fillStyle = INK; cx.fillRect(sx + 3, 46 + r * 16, 46, 1.4); for (let k = 0; k < 3; k++) toonShape(cx, k % 2 ? circleP(sx + 10 + k * 15, 40 + r * 16, 4.5) : rrP(sx + 5 + k * 15, 35 + r * 16, 9, 10, 2), ['#7dd3a0', '#ff9a8b', '#ffd23f'][(k + r) % 3], .6, .9); } } }
+  else if (shopId === 'inu') { toonShape(cx, rrP(22, 58, 70, 30, 6), '#fff', 1.2); toonShape(cx, rrP(22, 50, 22, 16, 6), '#ffe9a0', .8); toonShape(cx, rrP(40, 66, 52, 18, 5), '#7fb8ee', .8); toonShape(cx, rrP(238, 34, 40, 30, 4), '#bfe6ff', 1); cx.strokeStyle = INK; cx.beginPath(); cx.moveTo(258, 34); cx.lineTo(258, 64); cx.moveTo(238, 49); cx.lineTo(278, 49); cx.stroke(); toonShape(cx, circleP(272, 40, 4), '#ffd23f', 0, .8); }
+  else { for (const sx of [20, 252]) { toonShape(cx, rrP(sx, 30, 50, 60, 3), '#8a5a2b', 1.2); for (let r = 0; r < 3; r++) for (let k = 0; k < 5; k++) toonShape(cx, rrP(sx + 4 + k * 9, 34 + r * 19, 7, 15, 1), ['#e8505b', '#4fa3e8', '#ffd23f', '#6ab04c', '#9b6fc4'][(k + r * 2) % 5], 0, .8); } }
+  // 店の人（カウンターの うしろ）
+  const sp = SPR[shopId] && SPR[shopId][0];
+  if (sp && met(shopId)) { const sc = Math.min(1.5, 54 / sp.height), w = sp.width * sc, h = sp.height * sc, bob = Math.sin(t / 420) * 1; cx.drawImage(sp, W / 2 - w / 2, 96 + h * .28 - h + bob, w, h); }
+  // カウンター
+  toonShape(cx, rrP(70, 96, 180, 12, 3), '#b5814a', 1.4); toonShape(cx, rrP(76, 106, 168, 30, 2), '#9a6a3a', 1.4);
+  cx.fillStyle = '#86592f'; for (let x = 92; x < 240; x += 30) cx.fillRect(x, 110, 1.5, 22);
+  if (shopId === 'inu') { toonShape(cx, circleP(222, 92, 4), '#ffd23f', .6, .9); cx.fillStyle = INK; cx.fillRect(221.3, 84, 1.4, 4); }
+  if (shopId === 'kawauso') { toonShape(cx, rrP(92, 86, 22, 12, 2), '#fff', .6, .9); cx.fillStyle = '#9b6fc4'; cx.fillRect(94, 88, 8, 8); }
+  // カエル（手前）
+  const hs = SPR.hero && SPR.hero[0];
+  if (hs) { const sc = 1.15, w = hs.width * sc, h = hs.height * sc; cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(56, 172, 14, 3, 0, 0, 7); cx.fill(); cx.drawImage(hs, 56 - w / 2, 172 - h + Math.sin(t / 300) * .6, w, h); }
 }
 async function shop() {
-  await enterTown('mogura');
+  if (!await enterTown('mogura')) return;
   await say('もぐら「いらっしゃい。ぶきも ぼうぐも あるよ。」');
   while (true) {
     const st = me.st, wn = WEAPONS[st.wep + 1], an = ARMORS[st.arm + 1];
@@ -1753,7 +1796,7 @@ async function shop() {
   }
 }
 async function inn() {
-  await enterTown('inu');
+  if (!await enterTown('inu')) return;
   await say(`いぬ「いらっしゃい。ゆっくり やすんでいってね。」<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}</span>`);
   const c = await buttons(['やすむ（HPと MPが ぜんぶ もどる）', 'うろ覚えカードの ふりかえり', '村にもどる']);
   if (c === 2) return goVil();
@@ -1778,7 +1821,7 @@ async function inn() {
   await buttons(['村にもどる']); return goVil();
 }
 async function kawauso() {
-  await enterTown('kawauso');
+  if (!await enterTown('kawauso')) return;
   await say(`カワウソ「ククク…カードは ${Object.keys(save.cards).length}まい あつまったよ。」`);
   const i = await buttons(['ずかんを見る', '村にもどる']);
   if (i === 0) openZukan();
@@ -2308,9 +2351,9 @@ const TOWN = (() => {
   // 入り口は 歩けない ふつうの マス（ぶつかると 入る）
   for (const [hx] of HOUSES) g[2][hx + 1] = 0;
   const F = [
-    { x: 3, y: 2, k: 'shop', door: 1 }, { x: 4, y: 3, k: 'shop', spr: 'mogura', t: 'もぐらの道具屋' },
-    { x: 7, y: 2, k: 'inn', door: 1 }, { x: 8, y: 3, k: 'inn', spr: 'inu', t: 'いぬの宿屋' },
-    { x: 12, y: 2, k: 'zk', door: 1 }, { x: 13, y: 3, k: 'zk', spr: 'kawauso', t: 'カワウソのずかん' },
+    { x: 3, y: 2, k: 'shop', door: 1, t: 'もぐらの道具屋' },
+    { x: 7, y: 2, k: 'inn', door: 1, t: 'いぬの宿屋' },
+    { x: 12, y: 2, k: 'zk', door: 1, t: 'カワウソのずかん' },
     { x: 16, y: 2, k: 'room', door: 1, t: 'カエルの へや' },
     { x: 5, y: 6, k: 'mis', ic: 'board', t: 'ミッション' }, { x: 7, y: 6, k: 'req', ic: 'post', t: 'おつかい' },
     { x: 13, y: 5, k: 'world', ic: 'stone', t: 'せかいの石碑' }, { x: 3, y: 7, k: 'kigae', ic: 'tent', t: 'きがえ' },
