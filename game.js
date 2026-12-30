@@ -43,6 +43,7 @@ function loadSave(extra) {
   me.cnt = me.cnt || {}; me.mis = me.mis || {}; me.story = me.story || {};
   if (extra && extra.save && !Object.keys(save.cards).length) Object.assign(save, extra.save);
 }
+try { localStorage.setItem('wq_last_' + D.lang, D.id); } catch (e) {}
 function store() { if (me.st) { me.st.hp = hearts; me.st.mp = mp; } save._t = me._t = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(save)); localStorage.setItem(HKEY, JSON.stringify(me)); } catch (e) {} cloudPush(); }
 // アーティファクトは 更新すると ブラウザの セーブが きえることが あるので、本人だけが 見られる 場所にも のこす
 let cSave = null, cloudTimer = 0;
@@ -1854,10 +1855,20 @@ async function pickLang() {
   const li = await buttons(langs.map(l => esc(l)).concat(['もどる']));
   if (li === langs.length) return title();
   const lv = IX.filter(x => x.langName === langs[li]).sort((a, b) => (a.tier || 0) - (b.tier || 0));
+  const nCards = x => { try { return Object.keys((JSON.parse(localStorage.getItem('wq_' + x.lang + '_' + x.id + '_v1')) || {}).cards || {}).length; } catch (e) { return 0; } };
+  // 前に あそんだ 級が あれば、まず そこの つづきを すすめる（ちがう級を えらんで「さいしょから」に ならないように）
+  let last = null; try { const id = localStorage.getItem('wq_last_' + lv[0].lang); last = lv.find(x => x.id === id) || null; } catch (e) {}
+  if (!last) last = lv.filter(x => nCards(x)).sort((a, b) => nCards(b) - nCards(a))[0] || null;
+  if (last && !last.yataiOnly && !(last.lang === D.lang && last.id === D.id)) {
+    msgEl.innerHTML = `${esc(langs[li])}は まえに ${esc(lvName(last))}で あそんでいたよ。<span class="tr">級ごとに 記録が のこっています。</span>`;
+    const c = await buttons([`つづきから（${esc(lvName(last))}${nCards(last) ? ' ・ カード ' + nCards(last) + '枚' : ''}）`, 'ほかの級を えらぶ', 'もどる']);
+    if (c === 2) return pickLang();
+    if (c === 0) { try { localStorage.setItem('wq_sel', last.lang + '-' + last.id); } catch (e) {} bgm(null); msgEl.textContent = 'よみこみ中…'; acts.innerHTML = ''; return location.reload(); }
+  }
   msgEl.innerHTML = `${esc(langs[li])}の どの級にする？`;
   const k = await buttons(lv.map(x => {
-    let n = 0; try { n = Object.keys((JSON.parse(localStorage.getItem('wq_' + x.lang + '_' + x.id + '_v1')) || {}).cards || {}).length; } catch (e) {}
-    return `${esc(lvName(x))}<small class="lvinfo">${x.story ? '物語あり' : ''}${n ? ' ・ カード ' + n + '枚' : ''}</small>`;
+    const n = nCards(x);
+    return `${esc(lvName(x))}<small class="lvinfo">${x.story ? '物語あり' : ''}${n ? ' ・ カード ' + n + '枚' : ''}${last && x.id === last.id ? ' ・ まえに あそんだ級' : ''}</small>`;
   }).concat(['もどる']), 'row lvs');
   if (k === lv.length) return pickLang();
   const sel = lv[k].lang + '-' + lv[k].id;
