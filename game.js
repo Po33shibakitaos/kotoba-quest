@@ -503,7 +503,8 @@ function frame(t) {
     if (hero.vis && SPR.hero) { const hb = hero.dy + (Math.sin(t / 260) > 0 ? 0 : -1); drawActor(SPR.hero[0], SPR.hero[1], 1, hero.x + hero.dx, hero.flash, 1, hb); drawAcc(hero.x + hero.dx, GY - SPR.hero[0].height + hb + 3, 2); }
     if (foe.vis && foe.s) drawActor(foe.s, foe.w, foe.sc, foe.x + foe.dx, foe.flash, foe.a, Math.round(Math.sin(t / 200) * (foe.boss ? 2 : 1.5)), FACE_RIGHT.has(foe.id));
     if (scene === 'battle' || scene === 'dungeon') statusBox();
-    if (foe.vis && foe.boss && foe.max) { const bw = 96, bx = W - bw - 10; toonShape(cx, rrP(bx, 6, bw, 12, 6), '#fff', 1.4); bar(bx + 5, 9.5, bw - 10, 5, foe.hp / foe.max, foe.hp / foe.max > .3 ? '#b06cff' : '#ff4d5e', '#eee'); }
+    if (foe.twin && foe.twin.vis && foe.vis) drawActor(foe.twin.s, foe.twin.w, 1, foe.x + 34 + foe.twin.dx, foe.twin.flash || 0, foe.a * foe.twin.a, Math.round(Math.sin(t / 200 + 2) * 1.5), FACE_RIGHT.has(foe.twin.id));
+    if (foe.vis && foe.max && (scene === 'battle' || scene === 'dungeon')) foeBox();
   }
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i];
@@ -543,6 +544,20 @@ function showStatus() {
   if (!me.st) return; sfx('sel');
   const W0 = WEAPONS[me.st.wep], A0 = ARMORS[me.st.arm], it = me.items || {};
   msgEl.innerHTML = `<b>つよさ</b>　カエル Lv${me.st.lv}（つぎの レベルまで あと ${needExp(me.st.lv) - me.st.exp}）<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}　こうげき ${atkOf()}　まもり ${defOf()}<br>ぶき：${esc(W0.name)}　よろい：${esc(A0.name)}<br>コイン ${me.coins || 0}　やくそう ${it.yaku || 0}　ひかりの石 ${it.ishi || 0}　カード ${Object.keys(save.cards).length}/${WORDS.length}</span>`;
+}
+// 敵の まど：右上に なまえ・Lv・HP
+function foeShow(E) { foe.max = E.max || 0; foe.hp = Math.max(0, E.hp); foe.nm = E.name; foe.lv = E.lv || 0; }
+function foeBox() {
+  const w = 96, x = W - w - 6, y = 5, f = Math.max(0, foe.hp / foe.max);
+  cx.save(); cx.translate(x, y); cx.rotate(.02);
+  toonShape(cx, rrP(0, 0, w, 24, 6), '#fff', 1.6);
+  cx.font = '900 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'left'; cx.textBaseline = 'top'; cx.fillStyle = INK;
+  let nm = foe.nm || ''; while (nm.length > 1 && cx.measureText(nm).width > w - 34) nm = nm.slice(0, -1);
+  cx.fillText(nm === foe.nm ? nm : nm + '…', 5, 3);
+  cx.textAlign = 'right'; cx.fillStyle = foe.boss ? '#b0306a' : INK; cx.fillText(foe.lv ? 'Lv' + foe.lv : '', w - 5, 3);
+  cx.font = '800 5.5px "M PLUS Rounded 1c", sans-serif'; cx.fillStyle = INK; cx.fillText(foe.boss ? '' : 'HP ' + Math.ceil(foe.hp) + '/' + foe.max, w - 5, 11.5);
+  bar(5, 17, w - 10, 4, f, f > .5 ? (foe.boss ? '#b06cff' : '#5ccf6a') : f > .25 ? '#ffb020' : '#ff4d5e', '#eee');
+  cx.restore();
 }
 function statusBox() {
   // シールふうの ステータス（白・ふち線・ずらした かげ）
@@ -729,7 +744,10 @@ async function gainExp(n) {
 
 // ---------- ゲームの流れ ----------
 let miss = 0, stage = 0, got = [], stageWords = [];
-const maxOpen = () => { let s = 0; while (save.cleared[s] > 0 && s < STAGES.length - 1) s++; return s; };
+const maxOpen0 = () => { let s = 0; while (save.cleared[s] > 0 && s < STAGES.length - 1) s++; return s; };
+// アーティファクト版（claude.ai の 中）は 確認用：ぜんぶの エリア・ステージを ひらく。GitHub Pages 版は ふつう
+const OPEN_ALL = !!(window.claude && typeof window.claude.use === 'function');
+const maxOpen = () => OPEN_ALL ? STAGES.length - 1 : maxOpen0();
 function distractors(word, n) {
   const v = isVerb(word.w), used = new Set([word.m]), out = [];
   for (const [w, m] of shuffle(ALLM.slice())) { if (out.length >= n) break; if (isVerb(w) !== v || used.has(m) || w === word.w) continue; used.add(m); out.push([w, m]); }
@@ -793,11 +811,13 @@ async function quizWord(word, kind) {
 }
 // 敵のデータ
 const TIER = D.tier || 0, tf = () => (1 + TIER * .3) * (1 + (me.hard || 0) * .5); const foeA = () => ura ? Math.max(effA(area), 8) : effA(area); // 世界レベルが高いほど 敵が強く、もらえる経験値も多い
-function makeFoe(boss) {
-  const a = foeA(), nm = ura ? 'かげのアイアイ' : boss ? AREAS[area].bossName : ((AREAS[area].names || {})[foe.id] || 'まもの');
+let stagePos = 0; // いまの ステージが エリアの 何番目か（0〜5）。奥ほど 敵が 強い
+function makeFoe(boss, field) {
+  const a = foeA() + (field || ura ? 0 : stagePos * .16), nm = ura ? 'かげのアイアイ' : boss ? AREAS[area].bossName : ((AREAS[area].names || {})[foe.id] || 'まもの');
   const r = x => Math.round(x * tf());
-  return boss ? { name: nm, hp: 0, atk: r(2 + a * 5), exp: r(10 + a * 5), gold: r(5 + a * 3), boss: true }
-    : { name: nm, hp: r(5 + a * 11), atk: r(3 + a * 4), exp: r(2 + a), gold: Math.random() < .5 ? r(1 + a * .5) : 0 };
+  const lv = Math.max(1, Math.round(1 + a * 3 * (1 + TIER * .3) + (me.hard || 0) * 3));
+  return boss ? { name: nm, hp: 0, atk: r(2 + a * 5), exp: r(10 + a * 5), gold: r(5 + a * 3), boss: true, lv: lv + 4 }
+    : { name: nm, hp: r(5 + a * 11), atk: r(3 + a * 4), exp: r(2 + a), gold: Math.random() < .5 ? r(1 + a * .5) : 0, lv };
 }
 // 主人公のこうげき。fixed があればその量（ボスは問題数で割る）
 async function heroHit(E, fixed, crit) {
@@ -809,7 +829,7 @@ async function heroHit(E, fixed, crit) {
   if (fx.shell && fixed == null) { d = Math.ceil(d / 2); fx.shell = false; }
   await heroAttack(E.boss ? 100 : 118);
   if (E.boss && E.hp - d < 0) d = E.hp;
-  E.hp = Math.max(0, E.hp - d); if (E.boss) foe.hp = E.hp;
+  E.hp = Math.max(0, E.hp - d); if (foe.max) foeShow(E.grp || E);
   if (E.boss && E.hp <= 0) await finishFx();
   popNum(foe.x + foe.dx, GY - (foe.s ? foe.s.height : 30) - 4, d, combo >= 2 ? '#ffd23f' : '#ffffff');
   if (combo >= 2) { sfx('card'); comboFx(combo); }
@@ -873,7 +893,7 @@ async function encounter(word, i, n, field) {
   const rq0 = (save.rv || {})[word.w], revIn = rq0 && rq0.rq != null && rq0.rq <= (save.qn || 0); // 逆向きの 復習：答えの 韓国語は かくす
   const fw = revIn ? esc(word.m) : ko(word.w);
   acts.innerHTML = ''; await foeIn(false); tagAt(revIn ? '？' : word.w);
-  const E = makeFoe(false); E.max = E.hp;
+  const E = makeFoe(false, field); E.max = E.hp; foeShow(E);
   await say((field ? `${esc(E.name)}が「${fw}」の ふだを持って とびだしてきた！` : `まもの ${i + 1}/${n}：${esc(E.name)}が「${fw}」の ふだを持って あらわれた！`) + (revIn ? '<span class="tr">前に 正解した ことばの ふくしゅう！</span>' : ''));
   if (!revIn) speak(word.w); await sleep(300);
   let first = true, round = 0;
@@ -927,7 +947,7 @@ async function bossFight(words) {
   const linked = words.filter(w => !w.free);
   let hand = shuffle(linked.concat(review && !review.free ? [review] : [], decoys.filter(d => !d.free)));
   if (hand.length < 4) hand = shuffle(hand.concat(words.filter(w => w.free)).slice(0, 4));
-  const E = makeFoe(true); E.hp = E.max = Math.round(qs.length * (12 + foeA() * 14) * tf()); foe.max = E.max; foe.hp = E.hp;
+  const E = makeFoe(true); E.hp = E.max = Math.round(qs.length * (12 + foeA() * 14) * tf()); foeShow(E);
   await say(`${esc(E.name)}が あらわれた！　じゅもんの 空欄に 合う カードで こうげきしよう。`);
   for (let qi = 0; qi < qs.length; qi++) {
     const q = qs[qi];
@@ -988,10 +1008,86 @@ async function bossFight(words) {
   await gainExp(E.exp);
   return true;
 }
+// ---------- つよい まもの（ボスの いない ステージの さいご） ----------
+// しかけ：big＝HPが 多い／swap＝ふだを すりかえる／fake＝ニセの なまえ／twin＝2体。エリアの 奥の ステージほど しかけが ふえる
+const STRONG_SAY = {
+  big: n => `${n}が あらわれた！　HPが たかい。3回 正解して たおそう。`,
+  swap: n => `${n}が あらわれた！　とちゅうで ふだを すりかえてくるぞ。`,
+  fake: n => `${n}が あらわれた！　…なんだか ふだが あやしい。`,
+  twin: n => `${n}たちが 2体で あらわれた！　どちらも こうげきしてくる。`
+};
+async function strongFight(words) {
+  clearOv(); fx = {};
+  const pos = stagePos, kinds = ['big', 'swap', 'fake', 'twin'].slice(0, Math.min(4, pos + 1));
+  const kind = pos === 0 ? 'big' : pick(kinds.slice(1));
+  const pool = stagesIn(area).flatMap(t => STAGES[t]).concat(STAGES[stage + 1] || []);
+  const spare = shuffle(pool.filter(w => !words.includes(w)));
+  const ws = shuffle(words.slice()).sort((a, b) => (b.s && !b.free ? 1 : 0) - (a.s && !a.free ? 1 : 0)); // 例文の ある ことばを 先に
+  const nQ = kind === 'twin' ? 4 : 3;
+  // 問題の ならび：例文の 空欄（kind 3）を かならず 1つ 以上
+  const qs = ws.slice(0, nQ).map((w, i) => ({ w, k: w.s && !w.free && i % 2 === 0 ? 3 : i === 1 ? 1 : 0 }));
+  while (qs.length < nQ && spare.length) qs.push({ w: spare.shift(), k: 0 });
+  if (kind === 'fake' && spare.length) qs.splice(1, 0, { w: spare.shift(), k: 0, fake: 1 }); // ニセの ふだ（正解しても ダメージなし）
+  if (kind === 'swap') qs.forEach((q, i) => { if (i > 0 && q.k !== 3 && spare.length && Math.random() < .7) q.swap = spare.shift(); });
+  // 敵
+  await foeIn(false); foe.sc = kind === 'twin' ? 1 : 1.25;
+  const base = makeFoe(false), nm = 'つよい ' + base.name;
+  const mk2 = (n2, share) => { const E = makeFoe(false); E.name = n2; E.lv = base.lv + 2; E.atk = Math.round(base.atk * (kind === 'twin' ? .8 : 1.25)); E.hp = E.max = Math.round(base.hp * 2.4 * share); E.exp = Math.round(base.exp * 3 * share); E.gold = Math.round((1 + foeA()) * 2 * share); return E; };
+  let units;
+  if (kind === 'twin') {
+    const A = mk2(nm + ' A', .6), B = mk2(nm + ' B', .6); A.n = 2; B.n = 2; units = [A, B];
+    const id2 = pick(AREAS[area].mons); foe.twin = { id: id2, s: SPR[id2][0], w: SPR[id2][1], vis: true, a: 1, dx: 0 };
+  } else { const A = mk2(nm, 1); A.n = qs.filter(q => !q.fake).length; units = [A]; }
+  const grp = { name: kind === 'twin' ? nm + ' ×2' : nm, lv: base.lv + 2, get hp() { return units.reduce((t, u) => t + Math.max(0, u.hp), 0); }, max: units.reduce((t, u) => t + u.max, 0) };
+  units.forEach(u => u.grp = grp); foeShow(grp);
+  await say(STRONG_SAY[kind](esc(nm))); await sleep(300);
+  let qi = 0;
+  const alive = () => units.filter(u => u.hp > 0);
+  while (alive().length) {
+    if (qi >= qs.length) qs.push({ w: spare.shift() || pick(words), k: 0 }); // かいしんで ずれたときの 予備
+    const q = qs[qi], E = alive()[0];
+    await command(E); E.lastOk = false;
+    let w = q.w, kd = q.k;
+    tagAt(q.fake ? q.w.w : w.w);
+    if (q.swap && !q.swapped) {
+      await sleep(250); sfx('appear'); foe.flash = performance.now() + 400;
+      await say(`${esc(E.name)}は ふだを すりかえた！　「${ko(w.w)}」→「${ko(q.swap.w)}」`); q.w = w = q.swap; q.swapped = 1; tagAt(w.w); await sleep(500);
+    }
+    quizFlee = 'stage'; const ok = await quizWord(w, kd); quizFlee = null;
+    if (ok === 'flee') { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; foe.twin = null; clearOv(); await say('ステージから にげだした…'); await sleep(500); return 'leave'; }
+    alive().forEach(u => u.lastOk = ok);
+    if (ok) {
+      if (q.fake) {
+        const real = qs[qi + 1] ? qs[qi + 1].w : w; sfx('appear'); shakeT = 6;
+        await heroAttack(118);
+        await say(`…きいていない！　「${ko(w.w)}」は ニセの ふだだった。ほんとうの なまえは「${ko(real.w)}」！`); await sleep(700);
+        if (qs[qi + 1]) qs[qi + 1].k = 2 - (me.tts ? 0 : 2) || 1; // ほんものは 聞きとり（音なしなら 意味→ことば）
+        qi++; continue;
+      }
+      const d = Math.ceil(E.hp / Math.max(1, E.n)); E.n--;
+      await heroHit(E, d, false);
+      if (E.hp <= 0) {
+        if (kind === 'twin' && foe.twin && foe.twin.vis && alive().length) { // 前の 1体が たおれたら うしろが 前に
+          sfx('poof'); burst(foe.x, GY - 14, [AREAS[area].col[0], '#fff'], 20); await anim(260, p => foe.a = 1 - p);
+          foe.id = foe.twin.id; foe.s = foe.twin.s; foe.w = foe.twin.w; foe.twin = null; foe.a = 1;
+          await say(`${esc(E.name)}を たおした！　のこりは 1体！`); await sleep(300);
+        }
+      }
+      qi++;
+    } else { miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300); }
+    for (const u of alive()) { if (!await enemyTurn(u)) { foe.twin = null; return false; } }
+  }
+  foe.twin = null; await foeOut(true);
+  const exp = units.reduce((t, u) => t + u.exp, 0), gold = units.reduce((t, u) => t + u.gold, 0);
+  me.coins = (me.coins || 0) + gold; me.cnt.kill = (me.cnt.kill || 0) + units.length; store(); hud();
+  await say(`${esc(nm)}を たおした！　けいけんち ${exp}・コイン ${gold}`); await sleep(400);
+  await gainExp(exp);
+  return true;
+}
 // フィールドの道中で、手に入れたカードの まものが出る（ふりかえり）
 async function toStage(s) { return startStage(s); }
 async function startStage(s) {
-  stage = s; area = areaOf(s); scene = 'battle'; miss = 0; got = []; fx = {};
+  stage = s; area = areaOf(s); stagePos = Math.max(0, stagesIn(area).indexOf(s)); scene = 'battle'; miss = 0; got = []; fx = {};
   hero.vis = true; hero.dx = 0; hero.dy = 0; foe.vis = false; amb.length = 0; parts.length = 0; acts.innerHTML = ''; clearOv(); hud(); bgm(fieldSong());
   await say(`ステージ ${s + 1}　${esc(AREAS[area].name)}`);
   await sleep(300);
@@ -1004,7 +1100,8 @@ async function startStage(s) {
     if (r === 'fled') { ws.push(ws[i]); ws.splice(i, 1); i--; }
     if (r === 'leave') { store(); return goMap(); }
   }
-  const br = await bossFight(stageWords); if (br === 'leave') { store(); return goMap(); } if (!br) return defeat();
+  const isBoss = stagesIn(area).at(-1) === s; // ボスは エリアの さいごの ステージだけ
+  const br = isBoss ? await bossFight(stageWords) : await strongFight(stageWords); if (br === 'leave') { store(); return goMap(); } if (!br) return defeat();
   return clearStage();
 }
 async function clearStage() {
@@ -1248,7 +1345,7 @@ const TITLES = [
   { id: 'mina', t: 'ことばの見習い', acc: 'leaf', need: 'カードを 10枚', ok: () => Object.keys(save.cards).length >= 10 },
   { id: 'mono', t: '物知りカエル', acc: 'ribbon', need: '★カードを 30枚', ok: () => starCount() >= 30 },
   { id: 'hunt', t: 'ことばハンター', acc: 'hat', need: 'カードを 60枚', ok: () => Object.keys(save.cards).length >= 60 },
-  { id: 'boss', t: 'ボスキラー', acc: 'band', need: 'ボスを 12体', ok: () => (me.cnt.boss || 0) >= 12 },
+  { id: 'boss', t: 'ボスキラー', acc: 'band', need: 'ボス・つよい まものを 12体', ok: () => (me.cnt.boss || 0) >= 12 },
   { id: 'daily', t: 'まいにちカエル', acc: 'star', need: '7日 れんぞくで きょうの目標', ok: () => !!me.best7 },
   { id: 'hero', t: 'ことばの勇者', acc: 'crown', need: 'まおうアイアイを たおす', ok: () => !!(me.story && me.story.end && me.story.end[5]) }
 ];
@@ -1392,10 +1489,19 @@ async function reorderPick0(toks, label, sep, hintText) {
     draw();
   });
 }
+// はじめの 3エリアは 文の 一部分（3〜4語）だけ ならべる
+function partToks(toks) {
+  if (ura || area >= 3 || toks.length <= 4) return { pre: [], mid: toks, post: [] };
+  const n = toks.length >= 7 ? 4 : 3, st = Math.random() * (toks.length - n + 1) | 0;
+  return { pre: toks.slice(0, st), mid: toks.slice(st, st + n), post: toks.slice(st + n) };
+}
 async function reorderOnce(q, toks) {
+  const P = partToks(toks), part = P.mid.length < toks.length;
   msgEl.innerHTML = `ボスが じゅもんを ばらばらにした！<span class="tr">${esc(q.t || '正しい じゅんばんに ならべよう')}</span>`;
-  reorderFlee = true; const got = await reorderPick(toks, 'ならべかえ', ' ', q.t); reorderFlee = false;
-  if (got === 'flee') return 'flee';
+  const lab = part ? `ならべかえ（＿＿の ところだけ）：${esc(P.pre.join(' '))} ＿＿ ${esc(P.post.join(' '))}` : 'ならべかえ';
+  reorderFlee = true; const got0 = await reorderPick(P.mid, lab, ' ', q.t); reorderFlee = false;
+  if (got0 === 'flee') return 'flee';
+  const got = P.pre.concat(got0, P.post);
   const ans = got.join(' '), ok = ans === toks.join(' ');
   acts.innerHTML = `<div class="spell ko"><span class="lab">ならべかえ</span><span class="built${ok ? ' okk' : ''}">${esc(ans)}</span></div>`;
   return ok;
@@ -1459,6 +1565,29 @@ function drawFish(t) {
 }
 
 // ---------- ⑤ ミニゲーム：カードあわせ（宿屋） ----------
+// ---------- 修練場：その級の 単語を ひたすら 4択（ときどき 短文）。まちがえた ことばは 正解するまで ときどき 出る、正解した ことばは しばらく 出ない ----------
+function dojoPick(last) {
+  const qn = save.qn || 0, rv = save.rv || {}, recent = w => { const r = rv[w.w]; return r && r.last != null && qn - r.last < 5; };
+  const wrong = WORDS.filter(w => { const r = rv[w.w]; return r && r.b === 0 && r.due != null && r.due <= qn && !recent(w); });
+  if (wrong.length && Math.random() < .35) return pick(wrong);
+  for (let i = 0; i < 40; i++) { const w = pick(WORDS); const r = rv[w.w]; if (w === last || recent(w)) continue; if (r && r.due != null && r.due > qn && r.b > 0) continue; return w; }
+  return pick(WORDS);
+}
+async function shuuren() {
+  scene = 'battle'; area = Math.min(area, AREAS.length - 1); foe.vis = false; foe.max = 0; hero.vis = true; hero.dx = 0; hero.dy = 0; fx = {}; clearOv(); hud(); bgm(fieldSong());
+  let n = 0, ok = 0, best = 0, w = null; combo = 0;
+  await say('修練場へ ようこそ！　ことばの 4択を どんどん とこう。<span class="tr">まちがえた ことばは また 出てくるよ。やめるときは「やめる」。</span>'); await sleep(500);
+  while (true) {
+    w = dojoPick(w);
+    const r = Math.random(), kind = w.s && !w.free && r < .2 ? 3 : me.tts && r < .3 ? 2 : r < .65 ? 0 : 1;
+    const mp0 = mp; // 修練場では MPは かいふく しない（宿屋の かわりに ならないように）
+    const res = await quizWord(w, kind); mp = mp0; hud();
+    n++; if (res) ok++; best = Math.max(best, combo); store();
+    msgEl.innerHTML += `<span class="tr">修練場　${ok} / ${n}問 正解　れんぞく ${combo}（さいこう ${best}）</span>`;
+    if (res) { sfx('card'); await sleep(kind === 3 ? 300 : 650); } else await sleep(300);
+    if (n % 20 === 0) { store(); await say(`${n}問 とけた！　正解 ${ok}問　さいこうの れんぞく ${best}`); await sleep(600); }
+  }
+}
 async function cardMatch() {
   const owned = Object.keys(save.cards).filter(w => byW[w]).map(w => byW[w]);
   let src = owned.length >= 6 ? owned : STAGES.slice(0, maxOpen() + 1).flat(); if (src.length < 6) src = WORDS.slice(0, 12);
@@ -1681,7 +1810,7 @@ async function goMap(focus, walk = false) {
   }
   me.pos = { a: area, x: pos.x, y: pos.y }; store();
   renderMap();
-  if (walk !== 'go' && !ST().tut) { if (Object.keys(save.cards).length || maxOpen() > 0) { ST().tut = 1; store(); } else return prologue(); }
+  if (walk !== 'go' && !ST().tut) { if (Object.keys(save.cards).length || maxOpen0() > 0) { ST().tut = 1; store(); } else return prologue(); }
   if (walk !== 'go' && await storyIntro()) return;
   if (walk === 'go') {
     const i = stagesIn(area).indexOf(focus), p = i >= 0 && pathTo(...SPOTS[i]);
@@ -1733,7 +1862,7 @@ async function errands() {
 async function villageMenu() {
   checkTitles();
   msgEl.innerHTML = `${esc(AREAS[area].name)}の 村。<span class="tr">称号：${esc(curTitle().t)}　コイン ${me.coins || 0}まい　${esc(dailyText())}${(CHESTS[area] || []).some((c, i) => c.hidden && !chestOpen(area, i)) ? '<br>うわさ：この あたりの 木の あいだに すきまが あるらしい…' : ''}</span>`;
-  const list = [['shop', 'もぐらの道具屋'], ['inn', 'いぬの宿屋'], ['zk', 'カワウソのずかん'], ['world', 'せかいの石碑（世界レベル）'], ['mis', 'ミッションの けいじばん'], ['req', 'おつかい（' + (fillReq(), save.req.filter(reqDone).length ? 'わたせる ものが ある！' : save.req.length + 'けん') + '）'], ['kigae', 'きがえ（称号）'], ['room', 'カエルの へや'], ['fish', 'つり（聞き取り）'], ['match', 'カードあわせ'], ['tut', 'あそびかた（チュートリアル）']];
+  const list = [['shop', 'もぐらの道具屋'], ['inn', 'いぬの宿屋'], ['zk', 'カワウソのずかん'], ['world', 'せかいの石碑（世界レベル）'], ['mis', 'ミッションの けいじばん'], ['req', 'おつかい（' + (fillReq(), save.req.filter(reqDone).length ? 'わたせる ものが ある！' : save.req.length + 'けん') + '）'], ['kigae', 'きがえ（称号）'], ['room', 'カエルの へや'], ['fish', 'つり（聞き取り）'], ['match', 'カードあわせ'], ['dojo', '修練場（単語の 4択）'], ['tut', 'あそびかた（チュートリアル）']];
   if ((window.WQ_STORY || []).length) list.push(['dun', '物語ダンジョン']);
   if (window.WQ_YATAI) list.push(['yat', WQ_YATAI.stall]);
   if (ST().end[5]) list.push(['ura', 'かげの塔（うらボス）'], ['hard', `つよさの ほし（${'★'.repeat(me.hard || 0) || 'ふつう'}）`]);
@@ -1749,6 +1878,7 @@ async function villageGo(k) {
   if (k === 'req') return errands();
   if (k === 'fish') return playGame(fishing, goVil);
   if (k === 'match') return playGame(cardMatch, goVil);
+  if (k === 'dojo') return playGame(shuuren, goVil);
   if (k === 'ura') return uraBoss();
   if (k === 'hard') return hardMode();
   if (k === 'tut') { [pos.x, pos.y] = VILLAGE; await tutorial(true); return village(); }
@@ -1761,7 +1891,7 @@ const lv2Count = () => Object.values(save.cards).filter(c => c.lv >= 2).length;
 const MISSIONS = [
   { id: 'kill10', t: 'まものを 10体 たおす', v: () => me.cnt.kill || 0, n: 10, r: { coins: 10 } },
   { id: 'wep', t: 'もぐらの店で ぶきを 買う', v: () => me.st.wep > 0 ? 1 : 0, n: 1, r: { coins: 5 } },
-  { id: 'boss3', t: 'ボスを 3体 たおす', v: () => me.cnt.boss || 0, n: 3, r: { yaku: 2 } },
+  { id: 'boss3', t: 'ボス・つよい まものを 3体 たおす', v: () => me.cnt.boss || 0, n: 3, r: { yaku: 2 } },
   { id: 'field5', t: '草むらの まものを 5体 たおす', v: () => me.cnt.field || 0, n: 5, r: { ishi: 1 } },
   { id: 'review', t: '宿屋で うろ覚えカードを ふりかえる', v: () => me.cnt.review || 0, n: 1, r: { coins: 5 } },
   { id: 'lv5', t: 'レベルを 5に する', v: () => me.st.lv, n: 5, r: { yaku: 3 } },
@@ -1773,7 +1903,7 @@ const MISSIONS = [
   { id: 'kill50', t: 'まものを 50体 たおす', v: () => me.cnt.kill || 0, n: 50, r: { coins: 40 } },
   { id: 'lv10', t: 'レベルを 10に する', v: () => me.st.lv, n: 10, r: { ishi: 3 } },
   { id: 'star60', t: '★の カードを 60枚に する（いまの 世界レベル）', v: lv2Count, n: 60, r: { coins: 60 } },
-  { id: 'boss12', t: 'ボスを 12体 たおす', v: () => me.cnt.boss || 0, n: 12, r: { yaku: 5, ishi: 3 } },
+  { id: 'boss12', t: 'ボス・つよい まものを 12体 たおす', v: () => me.cnt.boss || 0, n: 12, r: { yaku: 5, ishi: 3 } },
   { id: 'furn1', t: 'カエルの へやに 家具を 1つ おく', v: () => me.cnt.furn || 0, n: 1, r: { coins: 8 } },
   { id: 'chat5', t: 'なかまと 5回 おしゃべりする', v: () => me.cnt.chat || 0, n: 5, r: { coins: 10 } },
   { id: 'fish5', t: 'つりで さかなを 5ひき つる', v: () => me.cnt.fish || 0, n: 5, r: { coins: 12 } },
@@ -1792,7 +1922,7 @@ const MISSIONS = [
   { id: 'furn12', t: 'へやの 家具を ぜんぶ そろえる', v: () => Object.keys(me.room || {}).length, n: 12, r: { coins: 60 } },
   { id: 'streak7', t: '毎日の目標を 7日 つづける', v: () => (me.streak || {}).n || 0, n: 7, r: { coins: 70, ishi: 3 } },
   { id: 'star120', t: '★の カードを 120枚に する（いまの 世界レベル）', v: lv2Count, n: 120, r: { coins: 100 } },
-  { id: 'boss24', t: 'ボスを 24体 たおす', v: () => me.cnt.boss || 0, n: 24, r: { coins: 100, ishi: 5 } },
+  { id: 'boss24', t: 'ボス・つよい まものを 24体 たおす', v: () => me.cnt.boss || 0, n: 24, r: { coins: 100, ishi: 5 } },
   { id: 'ura1', t: 'かげの塔の うらボスを たおす', v: () => me.cnt.ura || 0, n: 1, r: { coins: 150 }, need: () => !!ST().end[5] },
   { id: 'lv20', t: 'レベルを 20に する', v: () => me.st.lv, n: 20, r: { coins: 150, ishi: 5 } }
 ];
@@ -2077,7 +2207,7 @@ async function dungeon(di) {
   await say('…いちばん おくの へやだ。');
   const bossId = pick(AREAS.map(a => a.boss)); foe.id = bossId; [foe.s, foe.w] = SPR[bossId]; foe.sc = 1; foe.boss = true; foe.vis = true; foe.dx = 0;
   sfx('appear'); await anim(420, p => { foe.a = p; foe.dx = (1 - p) * 70; });
-  const fin = st.final.slice(0, 2); foe.max = foe.hp = fin.length;
+  const fin = st.final.slice(0, 2); foe.max = foe.hp = fin.length; foe.nm = ''; foe.lv = 0;
   await say(`ことばを ばらばらにする ボスが あらわれた！　文を 正しい じゅんばんに ならべて こうげきしよう。`);
   for (const F of fin) {
     const toks = F.toks || F.s.split(/\s+/), sep = (D.lang === 'zh' ? '' : ' '); let ok = false;
@@ -2538,7 +2668,7 @@ const TOWN = (() => {
     { x: 5, y: 6, k: 'mis', ic: 'board', t: 'ミッション' }, { x: 7, y: 6, k: 'req', ic: 'post', t: 'おつかい' },
     { x: 13, y: 5, k: 'world', ic: 'stone', t: 'せかいの石碑' }, { x: 3, y: 7, k: 'kigae', ic: 'tent', t: 'きがえ' },
     { x: 6, y: 8, k: 'match', ic: 'table', t: 'カードあわせ' }, { x: 9, y: 9, k: 'tut', ic: 'sign', t: 'あそびかた' },
-    { x: 13, y: 8, k: 'fish', ic: 'dock', t: 'つり' },
+    { x: 13, y: 8, k: 'fish', ic: 'dock', t: 'つり' }, { x: 16, y: 6, k: 'dojo', ic: 'dojo', t: '修練場' },
     { x: 11, y: 7, k: 'yat', ic: 'stall', t: () => (window.WQ_YATAI || {}).stall || '屋台', if: () => !!window.WQ_YATAI },
     { x: 2, y: 5, k: 'dun', ic: 'cave', t: '物語ダンジョン', if: () => (window.WQ_STORY || []).length > 0 },
     { x: 17, y: 5, k: 'ura', ic: 'tower', t: 'かげの塔', if: () => !!ST().end[5] }, { x: 18, y: 5, k: 'hard', ic: 'star', t: 'つよさの ほし', if: () => !!ST().end[5] }
@@ -2589,6 +2719,7 @@ function drawTownIcon(f, t) {
   if (f.ic === 'stall') { sh(rrP(cx0 - 7, by - 8, 14, 8, 1.5), '#c97f3c'); sh(rrP(cx0 - 9, by - 16, 18, 5, 2), '#e8433f'); cx.fillStyle = '#fff4e0'; for (let i = 0; i < 3; i++) cx.fillRect(cx0 - 6 + i * 6, by - 15.5, 3, 4); }
   if (f.ic === 'cave') { sh(P(x => { x.moveTo(cx0 - 9, by); x.quadraticCurveTo(cx0 - 9, by - 16, cx0, by - 16); x.quadraticCurveTo(cx0 + 9, by - 16, cx0 + 9, by); x.closePath(); }), '#8a7bb0'); cx.fillStyle = '#1a1230'; cx.beginPath(); cx.moveTo(cx0 - 5, by); cx.quadraticCurveTo(cx0 - 5, by - 10, cx0, by - 10); cx.quadraticCurveTo(cx0 + 5, by - 10, cx0 + 5, by); cx.fill(); }
   if (f.ic === 'tower') { sh(rrP(cx0 - 4, by - 16, 8, 16, 1), '#4a2440'); sh(P(x => { x.moveTo(cx0 - 6, by - 15); x.lineTo(cx0, by - 24); x.lineTo(cx0 + 6, by - 15); x.closePath(); }), '#a8325a'); }
+  if (f.ic === 'dojo') { sh(rrP(cx0 - 1, by - 6, 2, 6, 1), '#8a5228', .5); sh(rrP(cx0 - 7, by - 12, 14, 2.5, 1), '#c48a52', .6); sh(rrP(cx0 - 3.5, by - 15, 7, 9, 3), '#e8c48a'); sh(P(x => x.arc(cx0, by - 17.5, 3, 0, 7)), '#e8c48a', .6); cx.fillStyle = '#e8505b'; cx.fillRect(cx0 - 3.5, by - 11, 7, 1.5); }
   if (f.ic === 'star') { sh(rrP(cx0 - 4, by - 4, 8, 4, 1), '#b3a6d6', .5); sh(P(x => { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 2.6 : 6; x.lineTo(cx0 + Math.cos(a) * r, by - 11 + Math.sin(a) * r); } x.closePath(); }), '#ffe066', .6); }
 }
 function drawTown(t) {
