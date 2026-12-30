@@ -157,10 +157,15 @@ function makeGrid(a) {
   line(pts[pts.length - 1], EAST, true);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     if (g[y][x] === 1) continue;
-    const r = R(); g[y][x] = r < .16 ? 2 : r < .19 && AREAS[a].th === 4 ? 4 : r < .45 ? 3 : 0;
+    const r = R(); g[y][x] = r < .13 ? 2 : r < .16 && AREAS[a].th === 4 ? 4 : 0;
   }
-  // 草むらを かたまりに
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (g[y][x] === 0 && [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => (g[y + dy] || [])[x + dx] === 3).length >= 2 && R() < .6) g[y][x] = 3;
+  // 草むら（森は しげみ）：まものが 出るのは ここだけ。2〜3この 大きな かたまりに する
+  const near = (x, y) => [VILLAGE, WEST, EAST, ...pts].some(([px, py]) => Math.abs(px - x) + Math.abs(py - y) <= 1);
+  for (let k = 0, made = 0; k < 40 && made < 3; k++) {
+    const cx0 = 2 + (R() * (MW - 4) | 0), cy0 = 1 + (R() * (MH - 2) | 0), rx = 1.6 + R() * 1.6, ry = 1.1 + R() * .9; let n = 0;
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (((x - cx0) / rx) ** 2 + ((y - cy0) / ry) ** 2 <= 1 && (g[y][x] === 0 || g[y][x] === 2) && !near(x, y)) { g[y][x] = 3; n++; }
+    if (n >= 6) made++;
+  }
   // 入り口のまわりは あける
   [VILLAGE, WEST, EAST, ...pts].forEach(([px, py]) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const row = g[py + dy]; if (row && row[px + dx] === 2) row[px + dx] = 0; }));
   CHESTS[a] = placeChests(g, a, R);
@@ -258,6 +263,65 @@ function toonBg(a) {
   x.fillStyle = INK; x.fillRect(0, gt - .6, W, LW);
   return c;
 }
+// 草むらの 色（テーマ 0草原 1森 2洞窟 3雪 4海辺 5城）
+function grassPal(th) { return [{ base: '#4e9a3a', leaf: '#3c8a2c', hi: '#86d063' }, { base: '#2c6431', leaf: '#3f8a3e', hi: '#6fc06a' }, { base: '#463c5e', leaf: '#5d4f7c', hi: '#9c8ccc' }, { base: '#c4dbec', leaf: '#9fc1db', hi: '#ffffff' }, { base: '#c2ad66', leaf: '#86a650', hi: '#b9d77a' }, { base: '#3a1f33', leaf: '#5e2c4b', hi: '#a0567c' }][th % 6]; }
+// 1マスぶんの 草（森は まるい しげみ）。sw = ゆれ（-1〜1）
+function grassTuft(x, px, py, th, sw) {
+  const G = grassPal(th);
+  if (th % 6 === 1) { for (const [ox, oy, r] of [[4.5, 10, 4], [11.5, 10.5, 4], [8, 6, 4.5]]) { const dx = sw * 1.6 * (oy < 8 ? 1.4 : 1); toonShape(x, circleP(px + ox + dx, py + oy, r), G.leaf, 0, .7); x.fillStyle = G.hi; x.beginPath(); x.arc(px + ox + dx - 1.3, py + oy - 1.3, 1.1, 0, 7); x.fill(); } return; }
+  for (const [ox, oy] of [[4, 11], [12, 12], [8, 7]]) {
+    const d = sw * 2.2;
+    toonShape(x, P(x => { x.moveTo(px + ox - 4, py + oy + 3); x.lineTo(px + ox - 2.5 + d * .6, py + oy - 3.5); x.lineTo(px + ox - .5, py + oy); x.lineTo(px + ox + 1 + d, py + oy - 5); x.lineTo(px + ox + 2, py + oy); x.lineTo(px + ox + 3.5 + d * .6, py + oy - 3); x.lineTo(px + ox + 4, py + oy + 3); x.closePath(); }), G.leaf, 0, .7);
+    x.strokeStyle = G.hi; x.lineWidth = .7; x.beginPath(); x.moveTo(px + ox + .3, py + oy + 1); x.lineTo(px + ox + .8 + d * .8, py + oy - 3); x.stroke();
+  }
+}
+// まものに 出会う ときの「！」と 暗転（3しゅるいから ランダム）
+let exclT = 0, trans = null;
+const ENC_TEXT = { 0: ['ガサガサッ…！　草むらで なにかが 動いた！', '草むらが ゆれた…！　まものだ！', 'あっ！　足もとから なにかが とびだしてくる！'], 1: ['しげみが ガサッと ゆれた…！', 'こずえの 上から 何かが 見ている…！　まものだ！', 'しげみの おくで 目が 光った！'] };
+async function encounterIntro() {
+  held = null; exclT = performance.now(); sfx('alert');
+  const th = AREAS[area].th % 6, L = ENC_TEXT[th] || ['あやしい けはいが する…！　まものだ！', 'なにかが ちかづいてくる…！', 'あぶない！　まものの けはいだ！'];
+  await say(pick(L)); await sleep(500);
+  const type = pick(['bars', 'iris', 'tiles']);
+  sfx('whoosh'); trans = { type, dir: 'in', t0: performance.now(), ms: 650 }; await sleep(700);
+  trans = { type, dir: 'out', t0: performance.now() + 120, ms: 450 };
+}
+function drawTrans() {
+  if (!trans) return; const now = performance.now(); let p = Math.max(0, Math.min(1, (now - trans.t0) / trans.ms));
+  if (trans.dir === 'out') { if (p >= 1) { trans = null; return; } p = 1 - p; }
+  // はじめの 2回の フラッシュ
+  if (trans.dir === 'in' && now - trans.t0 < 220) { if (((now - trans.t0) / 55 | 0) % 2 === 0) { cx.fillStyle = '#ffffffcc'; cx.fillRect(0, 0, W, H); } return; }
+  if (trans.dir === 'in') p = Math.min(1, (now - trans.t0 - 220) / (trans.ms - 220));
+  cx.fillStyle = INK;
+  if (trans.type === 'bars') { const n = 9, h = H / n; for (let i = 0; i < n; i++) { const w = W * p; if (i % 2) cx.fillRect(0, i * h, w, h + .5); else cx.fillRect(W - w, i * h, w, h + .5); } }
+  else if (trans.type === 'iris') { const hx = scene === 'map' || scene === 'town' ? pos.x * TS + 8 : W / 2, hy = scene === 'map' || scene === 'town' ? MY + pos.y * TS + 8 : H / 2, R = 340 * (1 - p); cx.beginPath(); cx.rect(0, 0, W, H); cx.arc(hx, hy, Math.max(0, R), 0, 7, true); cx.fill('evenodd'); }
+  else { const S = 20; for (let y = 0; y < H; y += S) for (let x = 0; x < W; x += S) { const k = ((x / S + y / S) % 2 ? .25 : 0), q = Math.max(0, Math.min(1, (p - k) / .75)), s2 = S * q; cx.beginPath(); cx.roundRect(x + (S - s2) / 2, y + (S - s2) / 2, s2, s2, 3 * (1 - q)); cx.fill(); } }
+}
+function drawExcl() {
+  const e = (performance.now() - exclT) / 1000; if (!exclT || e > 1.3) return;
+  const x = pos.x * TS + 8 + pos.px, y = MY + pos.y * TS - 14 + pos.py - (e < .12 ? (1 - e / .12) * 5 : 0);
+  toonShape(cx, rrP(x - 5, y - 6, 10, 11, 4), '#fff', .8, 1); cx.fillStyle = '#e8505b'; cx.font = '800 9px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('！', x, y);
+}
+// 草むらの ゆれ（歩いた マス）
+const rustle = [];
+function rustleAt(tx, ty) {
+  rustle.push({ x: tx, y: ty, t0: performance.now() }); sfx('rustle');
+  const A = AREAS[area];
+  if (A.th % 6 === 1 || A.th % 6 === 0) for (const [dx, dy] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) if (tileAt(tx + dx, ty + dy) === 2 && Math.random() < .7) { const cxp = (tx + dx) * TS + 8, cyp = MY + (ty + dy) * TS + 4; for (let i = 0; i < 3; i++) parts.push({ x: cxp + (Math.random() * 10 - 5), y: cyp, vx: Math.random() - .5, vy: -.3, g: .03, life: 50, c: pick(['#6fc06a', '#3f8a3e', '#a7dc6f']), s: 1.5 }); treeShake.push({ x: tx + dx, y: ty + dy, t0: performance.now() }); }
+}
+const treeShake = [];
+function drawRustle() {
+  const now = performance.now(), A = AREAS[area], G = grassPal(A.th);
+  for (let i = rustle.length - 1; i >= 0; i--) { const r = rustle[i], e = (now - r.t0) / 450; if (e >= 1) { rustle.splice(i, 1); continue; } const px = r.x * TS, py = MY + r.y * TS; cx.fillStyle = G.base; cx.fillRect(px + .5, py + .5, TS - 1, TS - 1); grassTuft(cx, px, py, A.th, Math.sin(e * 18) * (1 - e)); }
+  // 木の ゆれ：葉の かたまりを 少し ずらして もう一度 かく
+  for (let i = treeShake.length - 1; i >= 0; i--) { const r = treeShake[i], e = (now - r.t0) / 500; if (e >= 1) { treeShake.splice(i, 1); continue; } const d = Math.sin(e * 16) * (1 - e) * 1.2; cx.save(); cx.beginPath(); cx.rect(r.x * TS - 2, MY + r.y * TS - 8, TS + 4, TS + 2); cx.clip(); cx.drawImage(MAPS[area], r.x * TS - 2, MY + r.y * TS - 8, TS + 4, 14, r.x * TS - 2 + d, MY + r.y * TS - 8, TS + 4, 14); cx.restore(); }
+}
+// 草むらに いるときは 足もとに 草を かさねる
+function grassFront() {
+  if (tileAt(pos.x, pos.y) !== 3 || pos.moving) return;
+  const A = AREAS[area], G = grassPal(A.th), px = pos.x * TS, py = MY + pos.y * TS;
+  cx.save(); cx.beginPath(); cx.rect(px - 2, py + 10, TS + 4, 8); cx.clip(); grassTuft(cx, px, py + 2, A.th, Math.sin(performance.now() / 500) * .15); cx.restore();
+}
 function toonMap(a) {
   const A = AREAS[a], [c, x] = mkHi(W, H), R = rng(a * 31 + 7), g = GRID[a];
   const gA = A.mapG, gB = lighten(A.mapG, 10);
@@ -268,8 +332,11 @@ function toonMap(a) {
   // 道：まるい ふち線つき（ふち → 中身の 順に かく）
   const road = (col, pad) => { x.fillStyle = col; for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 1) { const px = tx * TS, py = MY + ty * TS, on = (dx, dy) => (g[ty + dy] || [])[tx + dx] === 1; x.beginPath(); x.roundRect(px + 3 - pad, py + 3 - pad, TS - 6 + pad * 2, TS - 6 + pad * 2, 4); x.fill(); if (on(1, 0)) x.fillRect(px + 8, py + 3 - pad, TS, TS - 6 + pad * 2); if (on(0, 1)) x.fillRect(px + 3 - pad, py + 8, TS - 6 + pad * 2, TS); } };
   road(INK, LW); road(A.mapP, 0);
-  // 草むら
-  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 3) { const px = tx * TS, py = MY + ty * TS; for (const [ox, oy] of [[4, 9], [11, 10], [8, 5]]) toonShape(x, P(x => { x.moveTo(px + ox - 3.5, py + oy + 3); x.lineTo(px + ox - 2, py + oy - 3); x.lineTo(px + ox, py + oy); x.lineTo(px + ox + 2, py + oy - 4); x.lineTo(px + ox + 3.5, py + oy + 3); x.closePath(); }), shade(gA, -18), .5, .8); }
+  // 草むら（森は しげみ）：ふち線 → 地の色 → 草の 葉
+  const GP = grassPal(A.th);
+  const patch = (col, pad) => { x.fillStyle = col; for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 3) { const on = (dx, dy) => (g[ty + dy] || [])[tx + dx] === 3; x.beginPath(); x.roundRect(tx * TS - pad - (on(-1, 0) ? 5 : 0), MY + ty * TS - pad - (on(0, -1) ? 5 : 0), TS + pad * 2 + (on(-1, 0) ? 5 : 0) + (on(1, 0) ? 5 : 0), TS + pad * 2 + (on(0, -1) ? 5 : 0) + (on(0, 1) ? 5 : 0), 5); x.fill(); } };
+  patch(INK, LW); patch(GP.base, 0);
+  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 3) grassTuft(x, tx * TS, MY + ty * TS, A.th, 0);
   for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 2 || g[ty][tx] === 5) toonDeco(x, A.deco, tx * TS + 8, MY + ty * TS + 15, .5, R());
   // 村
   const [vx, vy] = VILLAGE, bx = vx * TS, by = MY + vy * TS;
@@ -301,6 +368,9 @@ const hz = n => { const m = n.match(/^([a-g])(#?)(\d)$/); const k = 12 * (+m[3] 
 function sfx(n) {
   if (!audio() || me.muted) return; const t = ac.currentTime;
   if (n === 'sel') tone(988, t, .05, 'square', .06);
+  if (n === 'rustle') noise(t, .14, .07, 2500);
+  if (n === 'alert') { tone(hz('a5'), t, .07, 'square', .08); tone(hz('e6'), t + .08, .12, 'square', .08); }
+  if (n === 'whoosh') { noise(t, .5, .16, 600); tone(110, t, .5, 'sawtooth', .05, 440); }
   if (n === 'hit') { noise(t, .12, .25, 1200); tone(220, t, .12, 'square', .1, 80); }
   if (n === 'dmg') { noise(t, .25, .3, 300); tone(160, t, .25, 'sawtooth', .12, 50); }
   if (n === 'miss') { tone(300, t, .1, 'square', .08); tone(200, t + .1, .15, 'square', .08); }
@@ -418,6 +488,7 @@ function frame(t) {
   }
   drawBossFx(t);
   cx.restore();
+  drawTrans();
 }
 function rbox(x, y, w, h) { cx.fillStyle = '#000'; cx.fillRect(x + 1, y, w - 2, h); cx.fillRect(x, y + 1, w, h - 2); cx.fillStyle = '#fff'; cx.fillRect(x + 2, y + 1, w - 4, 1); cx.fillRect(x + 2, y + h - 2, w - 4, 1); cx.fillRect(x + 1, y + 2, 1, h - 4); cx.fillRect(x + w - 2, y + 2, 1, h - 4); }
 function bar(x, y, w, h, f, col, bg) { cx.beginPath(); cx.roundRect(x, y, w, h, h / 2); cx.fillStyle = bg; cx.fill(); if (f > 0) { cx.beginPath(); cx.roundRect(x, y, Math.max(h, w * Math.min(1, f)), h, h / 2); cx.fillStyle = col; cx.fill(); } cx.beginPath(); cx.roundRect(x, y, w, h, h / 2); cx.lineWidth = .9; cx.strokeStyle = INK; cx.stroke(); }
@@ -507,7 +578,7 @@ function hud() {
   $('bTime').textContent = '時間 ' + (timerOn() ? 'ON' : 'OFF');
   $('cardCount').textContent = `カード ${Object.keys(save.cards).length}/${WORDS.length}`;
   $('coins').textContent = `コイン ${me.coins || 0}`;
-  const busy = scene === 'battle' || scene === 'dungeon' || D.yataiOnly; $('bMap').disabled = busy; $('bTitle').disabled = busy || scene === 'title'; $('bTitle').hidden = !!D.yataiOnly && scene === 'title'; $('cardCount').hidden = !!D.yataiOnly; $('bZukan').disabled = busy;
+  const busy = scene === 'battle' || scene === 'dungeon' || D.yataiOnly; $('bMap').disabled = busy; $('bTitle').disabled = !!D.yataiOnly || scene === 'title'; $('bTitle').hidden = !!D.yataiOnly && scene === 'title'; $('cardCount').hidden = !!D.yataiOnly; $('bZukan').disabled = busy;
   $('bSnd').textContent = '音 ' + (me.muted ? 'OFF' : 'ON');
   $('bTts').textContent = '読み上げ ' + (me.tts ? 'ON' : 'OFF');
 }
@@ -1349,7 +1420,7 @@ function padHold(b) {
 }
 
 let walking = false, walkQueue = [];
-const STEP_MS = 140;
+const STEP_MS = 185;
 function stepTo(nx, ny) {
   const dx = nx - pos.x, dy = ny - pos.y; pos.moving = true; pos.t0 = pos.t0 || performance.now();
   const now = performance.now(), t0 = pos.endT && now - pos.endT < 80 ? pos.endT : now; pos.endT = t0 + STEP_MS;
@@ -1365,6 +1436,7 @@ async function moveBy(dx, dy) {
   const ci = chestAt(nx, ny); if (ci >= 0) { await openChest(ci); return false; }
   const t = tileAt(nx, ny);
   if (t === 2 || t === 4) { sfx('step'); return false; }
+  if (t === 3) rustleAt(nx, ny);
   sfx('step'); await stepTo(nx, ny);
   if (t === 5) { walkQueue = []; sfx('card'); await say('木の あいだに すきまが あった！'); renderMap(true); return false; }
   return arrive();
@@ -1387,7 +1459,7 @@ async function arrive() {
     if (i === 0) { toStage(s); return false; }
     renderMap(); return false;
   }
-  if (tileAt(pos.x, pos.y) === 3 && !tutWait && Math.random() < .1) { walkQueue = []; await fieldFight(); return false; }
+  if (tileAt(pos.x, pos.y) === 3 && !tutWait && Math.random() < .13) { walkQueue = []; await encounterIntro(); await fieldFight(); return false; }
   if (!tutWait && party().length && ++chatSteps >= 24 && Math.random() < .3) { chatSteps = 0; walkQueue = []; await allyChat(); return false; }
   return true;
 }
@@ -2025,7 +2097,15 @@ $('zClose').onclick = () => { $('zukan').hidden = true; };
 addEventListener('keydown', e => { if (e.key === 'Escape') $('zukan').hidden = true; });
 $('bZukan').onclick = () => { sfx('sel'); openZukan(); };
 { const box = $('setBox'), bt = $('bSet'), set = open => { box.hidden = !open; bt.setAttribute('aria-expanded', open); bt.textContent = open ? '⚙ 設定を とじる' : '⚙ 設定'; try { localStorage.setItem('wq_setopen', open ? '1' : ''); } catch (_) {} }; set(localStorage.getItem('wq_setopen') === '1'); bt.onclick = () => { sfx('sel'); set(box.hidden); }; }
-$('bTitle').onclick = () => { if (scene === 'battle' || scene === 'dungeon') return; sfx('sel'); held = null; walkQueue = []; townPos = null; title(); };
+// 戦闘中は 2回 おすと タイトルへ（その戦闘で 手に入る はずだった ものは なし）
+let titleArm = 0;
+$('bTitle').onclick = () => {
+  if (scene === 'battle' || scene === 'dungeon') {
+    const b = $('bTitle');
+    if (Date.now() - titleArm > 3000) { titleArm = Date.now(); sfx('sel'); b.textContent = 'もう一度 おすと タイトルへ（この戦闘は なし）'; b.classList.add('warn'); setTimeout(() => { if (Date.now() - titleArm >= 2900) { b.textContent = 'タイトル'; b.classList.remove('warn'); } }, 3000); return; }
+    store(); location.reload(); return;
+  }
+  sfx('sel'); held = null; walkQueue = []; townPos = null; title(); };
 $('bMap').onclick = () => { sfx('sel'); if (scene !== 'battle' && scene !== 'dungeon') goMap(); };
 $('bSnd').onclick = () => { me.muted = !me.muted; audio(); if (master) master.gain.value = me.muted ? 0 : .5; store(); hud(); };
 $('bTts').onclick = () => { me.tts = !me.tts; store(); hud(); };
@@ -2197,6 +2277,11 @@ function drawBossFx(t) {
 }
 
 function drawMapHero(t) {
+  if (scene === 'map') drawRustle();
+  drawMapHeroBody(t);
+  if (scene === 'map') { grassFront(); drawExcl(); }
+}
+function drawMapHeroBody(t) {
   const hs = SPR.hero && SPR.hero[0];
   if (hs) { const w = hs.width / 2, h = hs.height / 2, x = pos.x * TS + 8 + pos.px, y = MY + pos.y * TS + 15 + pos.py, wk = pos.t0 ? (performance.now() - pos.t0) / 150 * Math.PI : 0; cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, 5.5, 1.8, 0, 0, 7); cx.fill(); const hy = y - h - Math.abs(Math.sin(wk * .5)) * .6; cx.save(); cx.translate(x, hy + h); cx.rotate(Math.sin(wk * .5) * .02); cx.drawImage(hs, -w / 2, -h, w, h); cx.restore(); drawAcc(x, hy + 2, 1); }
 }
