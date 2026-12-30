@@ -995,7 +995,7 @@ async function startStage(s) {
   await say(`ステージ ${s + 1}　${esc(AREAS[area].name)}`);
   await sleep(300);
   // そのエリアの 単語ぜんぶから、毎回 ちがう 組み合わせを えらぶ
-  stageWords = pickStageWords(stagesIn(area).flatMap(x => STAGES[x]), STAGES[s].length); // 復習の ことばから 先に
+  stageWords = pickMainWords(s, STAGES[s].length); // メインは 新しい ことば中心（復習は 2問まで）
   const ws = stageWords.slice();
   for (let i = 0; i < ws.length; i++) {
     const r = await encounter(ws[i], i, ws.length);
@@ -1202,6 +1202,18 @@ function noteWord(w, ok) {
   r.last = n; r.lw = w; save.rv[w] = r;
 }
 // ステージに 出す ことばを えらぶ：①出す時期が来た まちがえた ことば ②まだ 出ていない ことば ③時期が来た 正解ずみ ④それでも 足りなければ 時期が 近い じゅん
+// メインステージ：まだ 出ていない ことばを 中心に（このステージ → エリア → ほかの 開いた ステージ）。復習は 時期が来た ものを 2問まで
+function pickMainWords(s, n) {
+  const rv = save.rv || {}, qn = save.qn || 0, seen = new Set(), out = [];
+  const add = w => { if (w && !seen.has(w.w) && out.length < n) { seen.add(w.w); out.push(w); } };
+  const isNew = w => !rv[w.w] && !save.cards[w.w];
+  const review = pickStageWords(stagesIn(area).flatMap(x => STAGES[x]).filter(w => { const r = rv[w.w]; return r && r.due != null && r.due <= qn; }), 2);
+  const here = shuffle(STAGES[s].slice()), area0 = shuffle(stagesIn(area).flatMap(x => STAGES[x])), all = shuffle(STAGES.slice(0, Math.max(maxOpen(), s) + 2).flat());
+  [here, area0, all].forEach(list => list.filter(isNew).forEach(add));
+  const newCount = out.length; out.length = Math.min(out.length, n - review.length); review.forEach(add);
+  if (out.length < n) pickStageWords(here.concat(area0), n).forEach(add); // 新しい ことばが もう ないとき
+  return out.slice(0, Math.max(1, Math.min(n, out.length || newCount)));
+}
 function pickStageWords(pool, n) {
   const qn = save.qn || 0, rv = save.rv || {}, seen = new Set();
   const uniq = shuffle(pool).filter(w => !seen.has(w.w) && seen.add(w.w));
@@ -1593,7 +1605,9 @@ async function fieldFight() {
   const pool = owned.length ? owned.map(w => byW[w]) : stagesIn(area).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]);
   const qn0 = save.qn || 0, rv0 = save.rv || {};
   const reqs = (save.req || []).filter(r => !reqDone(r) && byW[r.w] && !(rv0[r.w] && rv0[r.w].last != null && qn0 - rv0[r.w].last < 8)).map(r => byW[r.w]);
-  const w = reqs.length && Math.random() < .3 ? pick(reqs) : reviewPick(pool), rr = (save.rv || {})[w.w];
+  // 草むら：復習と 新しい ことばを まぜる（新しいのは 4わり）
+  const fresh = stagesIn(area).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]).filter(x => !(save.rv || {})[x.w] && !save.cards[x.w]);
+  const w = reqs.length && Math.random() < .3 ? pick(reqs) : fresh.length && (Math.random() < .4 || !owned.length) ? pick(fresh) : reviewPick(pool), rr = (save.rv || {})[w.w];
   scene = 'battle'; hero.vis = true; hero.dx = 0; hero.dy = 0; amb.length = 0; parts.length = 0; clearOv(); hud(); bgm(fieldSong()); fx = {};
   sfx('appear'); await say(rr && rr.x > 0 ? '草むらから まものが とびだしてきた！<span class="tr">前に まちがえた ことばの まものだ。ふくしゅうの チャンス！</span>' : '草むらから まものが とびだしてきた！'); await sleep(300);
   const r = await encounter(w, 0, 1, true);
