@@ -1524,17 +1524,21 @@ async function changeArea(d) {
   area += d; [pos.x, pos.y] = d > 0 ? WEST : EAST; me.pos = { a: area, x: pos.x, y: pos.y }; store(); sfx('hop'); renderMap(); await storyIntro(); return false;
 }
 // マスに着いたとき
+// ステージの マスに いるときだけ「入る」ボタンを 出す。ふういん中かどうかは おしたときに 言う
+function enterBtn() {
+  const b = $('aIn'); if (!b) return; const si = scene === 'map' ? spotIndex(pos.x, pos.y) : -1;
+  if (si < 0) { b.hidden = true; return; }
+  const s = stagesIn(area)[si]; b.hidden = false; b.textContent = `ステージ ${s + 1} に 入る${save.cleared[s] ? '　' + '★'.repeat(save.cleared[s]) : ''}`;
+}
+async function enterStage() {
+  const si = spotIndex(pos.x, pos.y); if (si < 0 || walking) return;
+  walkQueue = []; held = null; const s = stagesIn(area)[si];
+  if (s > maxOpen()) { sfx('miss'); await say(`ステージ ${s + 1}　まだ ふういんされている。前の ステージを クリアしよう。`); renderMap(true); return; }
+  sfx('sel'); toStage(s);
+}
 async function arrive() {
   if (pos.x === VILLAGE[0] && pos.y === VILLAGE[1]) { walkQueue = []; await village(); return false; }
-  const si = spotIndex(pos.x, pos.y);
-  if (si >= 0) {
-    walkQueue = []; const s = stagesIn(area)[si];
-    if (s > maxOpen()) { await say(`ステージ ${s + 1}　まだ ふういんされている。前の ステージを クリアしよう。`); renderMap(true); return false; }
-    msgEl.innerHTML = `ステージ ${s + 1}${save.cleared[s] ? '　' + '★'.repeat(save.cleared[s]) : ''}　はいる？`;
-    const i = await buttons(['はいる', 'やめる']);
-    if (i === 0) { toStage(s); return false; }
-    renderMap(); return false;
-  }
+  enterBtn();
   if (tileAt(pos.x, pos.y) === 3 && !tutWait && Math.random() < .13) { walkQueue = []; await encounterIntro(); await fieldFight(); return false; }
   if (!tutWait && party().length && ++chatSteps >= 24 && Math.random() < .3) { chatSteps = 0; walkQueue = []; await allyChat(); return false; }
   return true;
@@ -1622,11 +1626,12 @@ async function goMap(focus, walk = false) {
 function renderMap(keepMsg) {
   scene = 'map'; foe.vis = false; hud(); clearOv();
   const ss = stagesIn(area), sc = ss.reduce((a, s) => a + (save.cleared[s] || 0), 0);
-  if (!keepMsg) msgEl.innerHTML = `${esc(AREAS[area].name)}　★ ${sc}/${ss.length * 3}<span class="tr">マスを タップするか、やじるしキーで あるこう。光っている 入り口で ステージ、家で 村。草むらでは まものが 出る。</span>`;
+  if (!keepMsg) msgEl.innerHTML = `${esc(AREAS[area].name)}　★ ${sc}/${ss.length * 3}<span class="tr">マスを タップするか、やじるしキーで あるこう。光っている 入り口の 上で「入る」を おすと ステージ、家で 村。草むらでは まものが 出る。</span>`;
   if (!keepMsg && CH[area] && !talkDone(area)) msgEl.innerHTML += `<span class="tr">ストーリー：${esc(CH[area].goal)}（！の 人に 話しかけよう）</span>`;
-  acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><div class="row"><button type="button" id="aGo">いちばん先の ステージへ</button><button type="button" id="aVil">村へ もどる</button><button type="button" id="aMis">ミッション</button>${areaOf(maxOpen()) > 0 ? '<button type="button" id="aFly">ひとっとび</button>' : ''}</div></div>`;
+  acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><div class="row"><button type="button" id="aIn" class="primary" hidden>入る</button><button type="button" id="aGo">いちばん先の ステージへ</button><button type="button" id="aVil">村へ もどる</button><button type="button" id="aMis">ミッション</button>${areaOf(maxOpen()) > 0 ? '<button type="button" id="aFly">ひとっとび</button>' : ''}</div></div>`;
   acts.querySelectorAll('.pad button').forEach(padHold);
-  $('aGo').onclick = async () => { sfx('sel'); const s = maxOpen(); if (areaOf(s) !== area) { area = areaOf(s); [pos.x, pos.y] = WEST; renderMap(); } const i = stagesIn(area).indexOf(s), p = pathTo(...SPOTS[i]); if (p) { walking = true; for (const [nx, ny] of p) { if (scene !== 'map') break; sfx('step'); await stepTo(nx, ny); } walking = false; } arrive(); };
+  $('aGo').onclick = async () => { sfx('sel'); const s = maxOpen(); if (areaOf(s) !== area) { area = areaOf(s); [pos.x, pos.y] = WEST; renderMap(); } const i = stagesIn(area).indexOf(s), p = pathTo(...SPOTS[i]); if (p) { walking = true; for (const [nx, ny] of p) { if (scene !== 'map') break; sfx('step'); await stepTo(nx, ny); } walking = false; } enterBtn(); if (spotIndex(pos.x, pos.y) >= 0) enterStage(); else arrive(); };
+  $('aIn').onclick = enterStage; enterBtn();
   $('aVil').onclick = () => { sfx('hop'); [pos.x, pos.y] = VILLAGE; me.pos = { a: area, x: pos.x, y: pos.y }; store(); village(); };
   $('aMis').onclick = () => { sfx('sel'); showMissions(); };
   if ($('aFly')) $('aFly').onclick = () => { sfx('sel'); flyTo(); };
