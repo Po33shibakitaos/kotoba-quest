@@ -283,7 +283,7 @@ async function encounterIntro() {
   const th = AREAS[area].th % 6, L = ENC_TEXT[th] || ['あやしい けはいが する…！　まものだ！', 'なにかが ちかづいてくる…！', 'あぶない！　まものの けはいだ！'];
   await say(pick(L)); await sleep(500);
   const type = pick(['bars', 'iris', 'tiles']);
-  sfx('whoosh'); trans = { type, dir: 'in', t0: performance.now(), ms: 650 }; await sleep(700);
+  sfx('encounter'); trans = { type, dir: 'in', t0: performance.now(), ms: 900 }; await sleep(1100);
   trans = { type, dir: 'out', t0: performance.now() + 120, ms: 450 };
 }
 function drawTrans() {
@@ -370,6 +370,13 @@ function sfx(n) {
   if (n === 'sel') tone(988, t, .05, 'square', .06);
   if (n === 'rustle') noise(t, .14, .07, 2500);
   if (n === 'alert') { tone(hz('a5'), t, .07, 'square', .08); tone(hz('e6'), t + .08, .12, 'square', .08); }
+  if (n === 'encounter') {
+    const run = ['e6', 'd#6', 'd6', 'c#6', 'c6', 'b5', 'a#5', 'a5', 'g#5', 'g5', 'f#5', 'f5'];
+    run.forEach((k, i) => { tone(hz(k), t + i * .035, .05, 'square', .07); tone(hz(k) / 2, t + i * .035, .05, 'square', .04); });
+    const up = ['c5', 'e5', 'g5', 'c6', 'e5', 'g5', 'c6', 'e6'];
+    up.forEach((k, i) => tone(hz(k), t + .45 + i * .04, .06, 'square', .06));
+    tone(hz('c3'), t + .8, .35, 'sawtooth', .12, hz('c2')); noise(t + .8, .3, .2, 300);
+  }
   if (n === 'whoosh') { noise(t, .5, .16, 600); tone(110, t, .5, 'sawtooth', .05, 440); }
   if (n === 'hit') { noise(t, .12, .25, 1200); tone(220, t, .12, 'square', .1, 80); }
   if (n === 'dmg') { noise(t, .25, .3, 300); tone(160, t, .25, 'sawtooth', .12, 50); }
