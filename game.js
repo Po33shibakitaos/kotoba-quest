@@ -508,11 +508,37 @@ function frame(t) {
     if (--p.life <= 0) parts.splice(i, 1);
   }
   drawBossFx(t);
+  if (scene === 'map' || scene === 'town' || scene === 'shopin') fieldStatus();
   cx.restore();
   drawTrans();
 }
 function rbox(x, y, w, h) { cx.fillStyle = '#000'; cx.fillRect(x + 1, y, w - 2, h); cx.fillRect(x, y + 1, w, h - 2); cx.fillStyle = '#fff'; cx.fillRect(x + 2, y + 1, w - 4, 1); cx.fillRect(x + 2, y + h - 2, w - 4, 1); cx.fillRect(x + 1, y + 2, 1, h - 4); cx.fillRect(x + w - 2, y + 2, 1, h - 4); }
 function bar(x, y, w, h, f, col, bg) { cx.beginPath(); cx.roundRect(x, y, w, h, h / 2); cx.fillStyle = bg; cx.fill(); if (f > 0) { cx.beginPath(); cx.roundRect(x, y, Math.max(h, w * Math.min(1, f)), h, h / 2); cx.fillStyle = col; cx.fill(); } cx.beginPath(); cx.roundRect(x, y, w, h, h / 2); cx.lineWidth = .9; cx.strokeStyle = INK; cx.stroke(); }
+// マップ・村・店の 左上：つよさの まど（タップで くわしく）
+const ST_BOX = { x: W - 78, y: 4, w: 74, h: 34 };
+// 村では 家に かぶらないよう 左下
+const stBox = () => scene === 'town' ? { x: 4, y: H - 38, w: 74, h: 34 } : ST_BOX;
+function fieldStatus() {
+  if (!me.st || D.yataiOnly) return;
+  const { x, y, w, h } = stBox(), f = Math.max(0, hearts / MAXH);
+  cx.save(); cx.translate(x, y);
+  // 主人公が まどの 下に いるときは うすくする
+  const hx = pos.x * TS + (pos.px || 0) + 8, hy = MY + pos.y * TS + (pos.py || 0);
+  const under = scene !== 'shopin' && hx > x - 10 && hx < x + w + 10 && hy > y - 20 && hy < y + h + 8;
+  cx.globalAlpha = under ? .3 : .93; toonShape(cx, rrP(0, 0, w, h, 6), '#fff', 1.6); cx.globalAlpha = 1;
+  cx.font = '900 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'left'; cx.textBaseline = 'top'; cx.fillStyle = INK;
+  cx.fillText('Lv' + me.st.lv, 5, 3);
+  cx.textAlign = 'right'; cx.fillStyle = '#b07a00'; cx.fillText('● ' + (me.coins || 0), w - 5, 3); cx.textAlign = 'left'; cx.fillStyle = INK;
+  cx.font = '800 5.5px "M PLUS Rounded 1c", sans-serif'; cx.fillText('HP ' + hearts + '/' + MAXH, 5, 12); cx.fillText('MP ' + mp + '/' + MAXM, 42, 12);
+  bar(5, 19, w - 10, 4, f, f <= .25 ? '#ff4d5e' : f <= .5 ? '#ffb020' : '#ff6b8a', '#ffe0e6');
+  bar(5, 25, w - 10, 3, mp / MAXM, '#3fb6ff', '#dff3ff');
+  cx.globalAlpha = 1; cx.restore();
+}
+function showStatus() {
+  if (!me.st) return; sfx('sel');
+  const W0 = WEAPONS[me.st.wep], A0 = ARMORS[me.st.arm], it = me.items || {};
+  msgEl.innerHTML = `<b>つよさ</b>　カエル Lv${me.st.lv}（つぎの レベルまで あと ${needExp(me.st.lv) - me.st.exp}）<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}　こうげき ${atkOf()}　まもり ${defOf()}<br>ぶき：${esc(W0.name)}　よろい：${esc(A0.name)}<br>コイン ${me.coins || 0}　やくそう ${it.yaku || 0}　ひかりの石 ${it.ishi || 0}　カード ${Object.keys(save.cards).length}/${WORDS.length}</span>`;
+}
 function statusBox() {
   // シールふうの ステータス（白・ふち線・ずらした かげ）
   const x = 6, y = 5, w = 78, h = 33, f = Math.max(0, hearts / MAXH);
@@ -1604,6 +1630,7 @@ function goToward(e, first) {
   const p = pathTo(tx, ty); if (p && p.length) { if (first) sfx('sel'); walkPath(p); }
 }
 cv.addEventListener('pointerdown', e => {
+  if ((scene === 'map' || scene === 'town' || scene === 'shopin') && me.st) { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H; const b = stBox(); if (x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2) { e.preventDefault(); showStatus(); return; } }
   if (!WALK() || !$('zukan').hidden) return;
   e.preventDefault(); pressing = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} goToward(e, true);
 });
@@ -2311,11 +2338,20 @@ function drawFurn(f, t) {
 const roomHas = id => !!(me.room && me.room[id]);
 function drawRoom(t) {
   cx.drawImage(ROOMBG, 0, 0);
-  FURN.filter(f => roomHas(f.id)).sort((a, b) => (a.id === 'rug' ? -1 : 0) - (b.id === 'rug' ? -1 : 0) || (a.r[1] + a.r[3]) - (b.r[1] + b.r[3])).forEach(f => drawFurn(f, t));
+  const shown = FURN.filter(f => roomHas(f.id) || f === furnPrev);
+  shown.sort((a, b) => (a.id === 'rug' ? -1 : 0) - (b.id === 'rug' ? -1 : 0) || (a.r[1] + a.r[3]) - (b.r[1] + b.r[3])).forEach(f => {
+    if (f !== furnPrev || roomHas(f.id)) return drawFurn(f, t);
+    // ためしおき：ふわふわ 光らせて 点線で かこむ
+    const [X, Y, w, h] = f.r, b = Math.sin(t / 180);
+    cx.save(); cx.globalAlpha = .75 + b * .2; drawFurn(f, t); cx.restore();
+    cx.save(); cx.setLineDash([3, 2]); cx.lineDashOffset = -t / 60; cx.strokeStyle = '#ff8a3d'; cx.lineWidth = 1.2; cx.beginPath(); cx.roundRect(X - 3, Y - 3, w + 6, h + 6, 4); cx.stroke(); cx.restore();
+    cx.font = '900 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; const tx = Math.min(W - 24, Math.max(24, X + w / 2)), ty = Y > 16 ? Y - 9 : Y + h + 9;
+    toonShape(cx, rrP(tx - 20, ty - 5, 40, 10, 5), '#ff8a3d', 1); cx.fillStyle = '#fff'; cx.fillText('ためしおき', tx, ty + .5);
+  });
   if (SPR.hero) { const s = SPR.hero[0], bx = 140 + Math.round(Math.sin(t / 900) * 12); cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(bx, 160.5, 11, 2.2, 0, 0, 7); cx.fill(); cx.drawImage(s, bx - s.width / 2, 160 - s.height - Math.abs(Math.sin(t / 300)) * 1.5); }
   if (roomTag && roomTag.until > performance.now()) { const [X, Y, w] = roomTag.f.r; cx.font = '800 10px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; const tx = Math.min(W - 40, Math.max(40, X + w / 2)), ty = Math.max(10, Y - 8), tw = cx.measureText(roomTag.s).width + 10; toonShape(cx, rrP(tx - tw / 2, ty - 7, tw, 14, 7), '#fff', 1.2, 1); cx.fillStyle = INK; cx.fillText(roomTag.s, tx, ty + 1); }
 }
-let roomTag = null;
+let roomTag = null, furnPrev = null;
 cv.addEventListener('click', e => {
   if (scene !== 'room') return;
   const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
@@ -2338,15 +2374,25 @@ async function myRoom() {
 async function furnShop() {
   const left = FURN.filter(f => !roomHas(f.id));
   if (!left.length) { await say('かぐや「もう ぜんぶ そろってるよ！　すてきな へやだね。」'); await sleep(900); return; }
-  msgEl.innerHTML = `かぐや「どれに する？　買うときに、${esc(D.langName)}の 名前を 当ててね。」<span class="tr">コイン ${me.coins || 0}まい</span>`;
-  const list = left.map(f => `${f.j}　${f.p}コイン`);
-  const k = await buttons(list.concat(['やめる']), 'row town');
-  if (k >= left.length) return;
-  const f = left[k];
-  if ((me.coins || 0) < f.p) { sfx('miss'); await say('コインが たりない…'); await sleep(700); return; }
+  let f = null;
+  while (!f) {
+    furnPrev = null;
+    msgEl.innerHTML = `かぐや「どれに する？　えらぶと、へやに おいたときの ようすが 見られるよ。」<span class="tr">コイン ${me.coins || 0}まい</span>`;
+    const pk = buttons(left.map(f => `${f.j}　${f.p}コイン`).concat(['やめる']), 'row town');
+    acts.querySelectorAll('button').forEach((bt, i) => { if (left[i]) bt.onmouseenter = bt.onfocus = () => { furnPrev = left[i]; }; });
+    const k = await pk;
+    if (k >= left.length) { furnPrev = null; return; }
+    furnPrev = left[k]; sfx('sel');
+    msgEl.innerHTML = `「${esc(left[k].j)}」を おくと こんな かんじ。<span class="tr">${left[k].p}コイン（いま ${me.coins || 0}まい）</span>`;
+    const c = await buttons([`買う（${left[k].p}コイン）`, 'ほかを 見る', 'やめる'], 'row town');
+    if (c === 2) { furnPrev = null; return; }
+    if (c === 0) f = left[k];
+  }
+  if ((me.coins || 0) < f.p) { sfx('miss'); furnPrev = null; await say('コインが たりない…'); await sleep(700); return; }
   const opts = shuffle([f, ...shuffle(FURN.filter(x => x !== f)).slice(0, 3)]);
   msgEl.innerHTML = `「${esc(f.j)}」は ${esc(D.langName)}で どれ？`;
   const i = await buttons(opts.map(o => ko(fName(o))), 'choices');
+  furnPrev = null;
   if (opts[i] !== f) { sfx('miss'); await say(`ちがう…　「${esc(f.j)}」は ${ko(fName(f))}。<span class="tr">また 来てね。（コインは へっていないよ）</span>`); speak(fName(f)); await sleep(1200); return; }
   me.coins -= f.p; me.room[f.id] = 1; me.cnt.furn = (me.cnt.furn || 0) + 1; store(); hud(); sfx('card'); speak(fName(f));
   roomTag = { f, s: fName(f), until: performance.now() + 3000 };
