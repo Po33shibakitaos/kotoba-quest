@@ -900,13 +900,13 @@ function otherWord(not) {
 }
 async function encounter(word, i, n, field) {
   const rq0 = (save.rv || {})[word.w], revIn = rq0 && rq0.rq != null && rq0.rq <= (save.qn || 0); // 逆向きの 復習：答えの 韓国語は かくす
-  // 1問目の 形を さきに きめる。ことばを えらぶ 問題（意味→ことば・例文の 空欄）なら、ふだの なまえは かくす
+  // ふだの なまえは たおすまで「？」（名前を 見て 答えが わからないように）
   let kd0 = revIn ? 1 : save.cards[word.w] && word.s && Math.random() < .35 ? 3 : 0;
-  const fw = revIn ? esc(word.m) : kd0 ? '？' : ko(word.w);
-  acts.innerHTML = ''; await foeIn(false); tagAt(kd0 ? '？' : word.w);
+  const fw = revIn ? `「${esc(word.m)}」の ` : '';
+  acts.innerHTML = ''; await foeIn(false); tagAt('？');
   const E = makeFoe(false, field); E.max = E.hp; foeShow(E);
-  await say((field ? `${esc(E.name)}が「${fw}」の ふだを持って とびだしてきた！` : `まもの ${i + 1}/${n}：${esc(E.name)}が「${fw}」の ふだを持って あらわれた！`) + (revIn ? '<span class="tr">前に 正解した ことばの ふくしゅう！</span>' : ''));
-  if (!kd0) speak(word.w); await sleep(300);
+  await say((field ? `${esc(E.name)}が ${fw}ふだを持って とびだしてきた！` : `まもの ${i + 1}/${n}：${esc(E.name)}が ${fw}ふだを持って あらわれた！`) + (revIn ? '<span class="tr">前に 正解した ことばの ふくしゅう！</span>' : ''));
+  await sleep(300);
   let first = true, round = 0, orig = word;
   if (Math.random() < .2) { await say(`${esc(E.name)}は いきなり おそいかかってきた！`); if (!await enemyTurn(E)) return false; }
   while (true) {
@@ -917,9 +917,8 @@ async function encounter(word, i, n, field) {
       await say('しかし まわりこまれてしまった！'); await sleep(300);
     } else if (c === 'fight') {
       const revNow = round === 0 && revIn;
-      const kd = kd0; tagAt(kd ? '？' : word.w);
+      const kd = kd0; if (kd === 0) speak(word.w); // 単語→意味は 問題に ことばが 出るので 音も ながす
       quizFlee = field ? 'field' : 'stage'; const ok = await quizWord(word, kd); quizFlee = null;
-      if (ok !== 'flee') tagAt(word.w);
       if (ok === 'flee') {
         if (!field) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ステージから にげだした…'); await sleep(500); return 'leave'; }
         if (Math.random() < .75) { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('うまく にげきれた！'); await sleep(500); return 'fled'; }
@@ -931,7 +930,7 @@ async function encounter(word, i, n, field) {
       if (ok) {
         await heroHit(E);
         if (E.hp <= 0) {
-          await foeOut(false); flyCard(); sfx('card');
+          tagAt(word.w); await sleep(350); await foeOut(false); flyCard(); sfx('card');
           const lv = first ? 2 : 1, prev = save.cards[word.w];
           save.cards[word.w] = { lv: Math.max(lv, prev ? prev.lv : 0), n: (prev ? prev.n : 0) + 1 };
           me.coins = (me.coins || 0) + E.gold; got.push(word.w); store(); hud();
@@ -948,8 +947,8 @@ async function encounter(word, i, n, field) {
         if (nw) {
           if (!field && !reQ.includes(word)) reQ.push(word); // ステージでは まちがえた ことばが あとで また でる
           word = nw; first = true; kd0 = word.s && !word.free && Math.random() < .35 ? 3 : 0;
-          foe.flash = performance.now() + 300; sfx('appear'); tagAt(kd0 ? '？' : word.w);
-          await say(`${esc(E.name)}は べつの ふだに もちかえた！${kd0 ? '' : `　「${ko(word.w)}」`}`); if (!kd0) speak(word.w); await sleep(400);
+          foe.flash = performance.now() + 300; sfx('appear'); tagAt('？');
+          await say(`${esc(E.name)}は べつの ふだに もちかえた！`); await sleep(400);
         } else first = false;
       }
     }
@@ -1071,14 +1070,13 @@ async function strongFight(words) {
     const q = qs[qi], E = alive()[0];
     await command(E); E.lastOk = false;
     let w = q.w, kd = q.k;
-    const hideT = !q.fake && kd !== 0; // ことばを えらぶ 問題では ふだの なまえを かくす
+    const hideT = !q.fake; // ふだの なまえは かくす（ニセの ふだだけは 見せる）
     tagAt(hideT ? '？' : w.w);
     if (q.swap && !q.swapped) {
       await sleep(250); sfx('appear'); foe.flash = performance.now() + 400;
       await say(hideT ? `${esc(E.name)}は ふだを すりかえた！　あたらしい ふだは…？` : `${esc(E.name)}は ふだを すりかえた！　「${ko(w.w)}」→「${ko(q.swap.w)}」`); q.w = w = q.swap; q.swapped = 1; tagAt(hideT ? '？' : w.w); await sleep(500);
     }
     quizFlee = 'stage'; const ok = await quizWord(w, kd); quizFlee = null;
-    if (ok !== 'flee') tagAt(w.w);
     if (ok === 'flee') { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; foe.twin = null; clearOv(); await say('ステージから にげだした…'); await sleep(500); return 'leave'; }
     alive().forEach(u => u.lastOk = ok);
     if (ok) {
