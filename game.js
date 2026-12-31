@@ -41,6 +41,8 @@ function loadSave(extra) {
   else ['st', 'items', 'coins', 'muted', 'tts', 'timer', 'yatai'].forEach(k => { if (save[k] != null) me[k] = save[k]; }); // 前のセーブ（級ごと）から引きつぐ
   ['st', 'items', 'coins', 'muted', 'tts', 'timer', 'yatai'].forEach(k => delete save[k]);
   me.cnt = me.cnt || {}; me.mis = me.mis || {}; me.story = me.story || {};
+  // マップを 広くした（20×11 → 40×22）ので、前の 場所は 村の 前に もどす
+  if (me.mapv !== 2) { if (me.pos) { me.pos.x = VILLAGE[0]; me.pos.y = VILLAGE[1]; delete me.pos.t; } me.mapv = 2; }
   if (extra && extra.save && !Object.keys(save.cards).length) Object.assign(save, extra.save);
 }
 try { localStorage.setItem('wq_last_' + D.lang, D.id); } catch (e) {}
@@ -155,11 +157,20 @@ function makeBg(a) {
   for (let i = 0; i < 60; i++) { x.fillStyle = R() > .5 ? A.top : A.ground[1]; x.fillRect(R() * W | 0, gt + 4 + R() * 48 | 0, 2, 1); }
   return c;
 }
-// ---------- 歩き回れるマップ（16×16のマス、20×11） ----------
+// ---------- 歩き回れるマップ（16×16のマス、40×22。画面に 見えるのは 20×11 で、カメラが ついてくる） ----------
 // 0=草 1=道 2=木など（通れない） 3=草むら（まものが出る） 4=水（通れない）
-const TS = 16, MW = 20, MH = 11, MY = 2;
-const SPOTS = [[2, 8], [5, 5], [9, 8], [12, 4], [15, 8], [17, 3]]; // ステージの入り口
-const VILLAGE = [2, 2], WEST = [0, 8], EAST = [19, 3];
+const TS = 16, MW = 40, MH = 22, MY = 2;
+const MAPW = MW * TS, MAPH = MY * 2 + MH * TS; // マップ全体の 大きさ（画面より 広い）
+const SPOTS = [[5, 16], [11, 9], [18, 15], [24, 7], [30, 14], [35, 6]]; // ステージの入り口
+const VILLAGE = [4, 4], WEST = [0, 16], EAST = [39, 7];
+// カメラ：主人公が まんなかに くるように（はしでは 止める）
+const cam = { x: 0, y: 0 };
+function camUpdate() {
+  if (scene !== 'map' && scene !== 'town') { cam.x = cam.y = 0; return; }
+  const hx = pos.x * TS + 8 + pos.px, hy = MY + pos.y * TS + 8 + pos.py;
+  cam.x = Math.round(Math.max(0, Math.min(MAPW - W, hx - W / 2)) * HI) / HI;
+  cam.y = Math.round(Math.max(0, Math.min(MAPH - H, hy - H / 2)) * HI) / HI;
+}
 const CHESTS = [];
 function makeGrid(a) {
   const R = rng(a * 53 + 11), g = Array.from({ length: MH }, () => Array(MW).fill(0));
@@ -173,16 +184,26 @@ function makeGrid(a) {
   line(VILLAGE, pts[0], false); line(WEST, pts[0], true);
   for (let i = 0; i < pts.length - 1; i++) line(pts[i], pts[i + 1], i % 2 === 0);
   line(pts[pts.length - 1], EAST, true);
+  // 道の すぐ となりには 木を あまり 置かない（歩くたびに ぶつからないように）
+  const byRoad = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (g[y + dy] || [])[x + dx] === 1);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     if (g[y][x] === 1) continue;
-    const r = R(); g[y][x] = r < .13 ? 2 : r < .16 && AREAS[a].th === 4 ? 4 : 0;
+    const r = R(), rd = byRoad(x, y); g[y][x] = r < (rd ? .03 : .09) ? 2 : r < .13 && AREAS[a].th === 4 && !rd ? 4 : 0;
   }
-  // 草むら（森は しげみ）：まものが 出るのは ここだけ。2〜3この 大きな かたまりに する
-  const near = (x, y) => [VILLAGE, WEST, EAST, ...pts].some(([px, py]) => Math.abs(px - x) + Math.abs(py - y) <= 1);
-  for (let k = 0, made = 0; k < 40 && made < 3; k++) {
-    const cx0 = 2 + (R() * (MW - 4) | 0), cy0 = 1 + (R() * (MH - 2) | 0), rx = 1.6 + R() * 1.6, ry = 1.1 + R() * .9; let n = 0;
-    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (((x - cx0) / rx) ** 2 + ((y - cy0) / ry) ** 2 <= 1 && (g[y][x] === 0 || g[y][x] === 2) && !near(x, y)) { g[y][x] = 3; n++; }
-    if (n >= 6) made++;
+  // 木立ち：道から はなれた ところに 木の かたまり
+  for (let k = 0; k < 9; k++) {
+    const cx0 = R() * MW | 0, cy0 = R() * MH | 0, rx = 1.5 + R() * 2.2, ry = 1.2 + R() * 1.4;
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (((x - cx0) / rx) ** 2 + ((y - cy0) / ry) ** 2 <= 1 && g[y][x] === 0 && !byRoad(x, y) && R() < .8) g[y][x] = 2;
+  }
+  // まわりの ふちは 木
+  for (let x = 0; x < MW; x++) for (const y of [0, MH - 1]) if (g[y][x] === 0) g[y][x] = 2;
+  for (let y = 0; y < MH; y++) for (const x of [0, MW - 1]) if (g[y][x] === 0) g[y][x] = 2;
+  // 草むら（森は しげみ）：まものが 出るのは ここだけ。大きな かたまりを いくつか
+  const near = (x, y) => [VILLAGE, WEST, EAST, ...pts].some(([px, py]) => Math.abs(px - x) + Math.abs(py - y) <= 2);
+  for (let k = 0, made = 0; k < 80 && made < 7; k++) {
+    const cx0 = 3 + (R() * (MW - 6) | 0), cy0 = 2 + (R() * (MH - 4) | 0), rx = 2 + R() * 2.4, ry = 1.4 + R() * 1.3; let n = 0;
+    for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) if (((x - cx0) / rx) ** 2 + ((y - cy0) / ry) ** 2 <= 1 && (g[y][x] === 0 || g[y][x] === 2) && !near(x, y)) { g[y][x] = 3; n++; }
+    if (n >= 8) made++;
   }
   // 入り口のまわりは あける
   [VILLAGE, WEST, EAST, ...pts].forEach(([px, py]) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const row = g[py + dy]; if (row && row[px + dx] === 2) row[px + dx] = 0; }));
@@ -191,8 +212,8 @@ function makeGrid(a) {
 }
 const GRID = AREAS.map((_, a) => makeGrid(a));
 function makeMap(a) {
-  const A = AREAS[a], c = mk(W, H), x = c.getContext('2d'), R = rng(a * 31 + 7), g = GRID[a];
-  x.fillStyle = shade(A.mapG, -30); x.fillRect(0, 0, W, H);
+  const A = AREAS[a], c = mk(MAPW, MAPH), x = c.getContext('2d'), R = rng(a * 31 + 7), g = GRID[a];
+  x.fillStyle = shade(A.mapG, -30); x.fillRect(0, 0, MAPW, MAPH);
   for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) {
     const px = tx * TS, py = MY + ty * TS, t = g[ty][tx];
     x.fillStyle = (tx + ty) & 1 ? A.mapG : shade(A.mapG, -6); x.fillRect(px, py, TS, TS);
@@ -312,7 +333,7 @@ function drawTrans() {
   if (trans.dir === 'in') p = Math.min(1, (now - trans.t0 - 220) / (trans.ms - 220));
   cx.fillStyle = INK;
   if (trans.type === 'bars') { const n = 9, h = H / n; for (let i = 0; i < n; i++) { const w = W * p; if (i % 2) cx.fillRect(0, i * h, w, h + .5); else cx.fillRect(W - w, i * h, w, h + .5); } }
-  else if (trans.type === 'iris') { const hx = scene === 'map' || scene === 'town' ? pos.x * TS + 8 : W / 2, hy = scene === 'map' || scene === 'town' ? MY + pos.y * TS + 8 : H / 2, R = 340 * (1 - p); cx.beginPath(); cx.rect(0, 0, W, H); cx.arc(hx, hy, Math.max(0, R), 0, 7, true); cx.fill('evenodd'); }
+  else if (trans.type === 'iris') { const hx = scene === 'map' || scene === 'town' ? pos.x * TS + 8 - cam.x : W / 2, hy = scene === 'map' || scene === 'town' ? MY + pos.y * TS + 8 - cam.y : H / 2, R = 340 * (1 - p); cx.beginPath(); cx.rect(0, 0, W, H); cx.arc(hx, hy, Math.max(0, R), 0, 7, true); cx.fill('evenodd'); }
   else { const S = 20; for (let y = 0; y < H; y += S) for (let x = 0; x < W; x += S) { const k = ((x / S + y / S) % 2 ? .25 : 0), q = Math.max(0, Math.min(1, (p - k) / .75)), s2 = S * q; cx.beginPath(); cx.roundRect(x + (S - s2) / 2, y + (S - s2) / 2, s2, s2, 3 * (1 - q)); cx.fill(); } }
 }
 function drawExcl() {
@@ -341,9 +362,9 @@ function grassFront() {
   cx.save(); cx.beginPath(); cx.rect(px - 2, py + 10, TS + 4, 8); cx.clip(); grassTuft(cx, px, py + 2, A.th, Math.sin(performance.now() / 500) * .15); cx.restore();
 }
 function toonMap(a) {
-  const A = AREAS[a], [c, x] = mkHi(W, H), R = rng(a * 31 + 7), g = GRID[a];
+  const A = AREAS[a], [c, x] = mkHi(MAPW, MAPH), R = rng(a * 31 + 7), g = GRID[a];
   const gA = A.mapG, gB = lighten(A.mapG, 10);
-  x.fillStyle = shade(gA, -30); x.fillRect(0, 0, W, H);
+  x.fillStyle = shade(gA, -30); x.fillRect(0, 0, MAPW, MAPH);
   for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) { x.fillStyle = (tx + ty) & 1 ? gA : gB; x.fillRect(tx * TS, MY + ty * TS, TS, TS); }
   // 水
   for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 4) { toonShape(x, rrP(tx * TS + 1, MY + ty * TS + 1, TS - 2, TS - 2, 5), '#5fb8f0', .8); x.strokeStyle = '#fff'; x.lineWidth = 1; x.beginPath(); x.moveTo(tx * TS + 4, MY + ty * TS + 7); x.quadraticCurveTo(tx * TS + 7, MY + ty * TS + 5, tx * TS + 10, MY + ty * TS + 7); x.stroke(); }
@@ -361,7 +382,9 @@ function toonMap(a) {
   toonShape(x, rrP(bx + 2, by + 5, 12, 10, 1), '#f3d9a6', .8, .9); toonShape(x, P(x => { x.moveTo(bx, by + 6); x.lineTo(bx + 8, by - 3); x.lineTo(bx + 16, by + 6); x.closePath(); }), '#e8505b', .8, .9); toonShape(x, rrP(bx + 6.5, by + 9, 3.5, 6, 1), '#8a5a2b', .3, .7);
   return c;
 }
-const BG = lazyArr(toonBg), MAPS = lazyArr(toonMap);
+// マップの 絵は 大きいので、さいきん 使った 3つだけ のこす
+const lruArr = (mkf, n) => { const m = new Map(); return new Proxy([], { get: (t, k) => { if (typeof k !== 'string' || !/^\d+$/.test(k)) return t[k]; const i = +k; let v = m.get(i); if (v) { m.delete(i); m.set(i, v); return v; } v = mkf(i); m.set(i, v); if (m.size > n) m.delete(m.keys().next().value); return v; } }); };
+const BG = lazyArr(toonBg), MAPS = lruArr(toonMap, 3);
 // ---------- 音 ----------
 let ac = null, master = null;
 function audio() {
@@ -491,6 +514,9 @@ function frame(t) {
   stepAnims(performance.now());
   cx.save();
   if (shakeT > 0 && !reduce) { cx.translate((Math.random() * 6 - 3) | 0, (Math.random() * 6 - 3) | 0); shakeT--; }
+  // 草原と 村は 画面より 広いので、カメラの ぶん ずらして かく
+  camUpdate(); const world = scene === 'map' || scene === 'town';
+  if (world) { cx.save(); cx.translate(-cam.x, -cam.y); }
   if (scene === 'map') drawMap(t);
   else if (scene === 'town') drawTown(t);
   else if (scene === 'shopin') drawShopIn(t);
@@ -514,6 +540,7 @@ function frame(t) {
     else { p.x += p.vx; p.y += p.vy; p.vy += p.g; cx.fillStyle = p.c; cx.fillRect(p.x | 0, p.y | 0, p.s, p.s); }
     if (--p.life <= 0) parts.splice(i, 1);
   }
+  if (world) cx.restore();
   drawBossFx(t);
   if (scene === 'map' || scene === 'town' || scene === 'shopin') fieldStatus();
   cx.restore();
@@ -530,7 +557,7 @@ function fieldStatus() {
   const { x, y, w, h } = stBox(), f = Math.max(0, hearts / MAXH);
   cx.save(); cx.translate(x, y);
   // 主人公が まどの 下に いるときは うすくする
-  const hx = pos.x * TS + (pos.px || 0) + 8, hy = MY + pos.y * TS + (pos.py || 0);
+  const hx = pos.x * TS + (pos.px || 0) + 8 - cam.x, hy = MY + pos.y * TS + (pos.py || 0) - cam.y;
   const under = scene !== 'shopin' && hx > x - 10 && hx < x + w + 10 && hy > y - 20 && hy < y + h + 8;
   cx.globalAlpha = under ? .3 : .93; toonShape(cx, rrP(0, 0, w, h, 6), '#fff', 1.6); cx.globalAlpha = 1;
   cx.font = '900 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'left'; cx.textBaseline = 'top'; cx.fillStyle = INK;
@@ -1175,7 +1202,7 @@ async function defeat(field) {
   if (c === 'もういちど') return toStage(stage);
   if (c === 'たおれた ところに もどる') return goMap(null, 'map');
   if (c === 'ステージの 前に もどる') return goMap(stage);
-  me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: [7, 3] }; store(); return goMap();
+  me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1, t: TOWN.innFront }; store(); return goMap();
 }
 
 // ---------- ストーリー（エリアごとに1章） ----------
@@ -1273,7 +1300,7 @@ const NPCPOS = AREAS.map((_, a) => {
   ids.forEach(id => {
     for (let n = 0; n < 200 && cand.length; n++) {
       const c = cand[R() * cand.length | 0];
-      if (used.some(([ux, uy]) => Math.abs(ux - c[0]) + Math.abs(uy - c[1]) < 4) && n < 150) continue;
+      if (used.some(([ux, uy]) => Math.abs(ux - c[0]) + Math.abs(uy - c[1]) < 8) && n < 150) continue;
       used.push(c); g[c[1]][c[0]] = 0; out[id] = c; break;
     }
   });
@@ -1823,7 +1850,7 @@ async function walkPath(path) {
 // マップは おしたら すぐ 歩きだす。おしたまま 指（マウス）を 動かすと、その マスへ むかって 歩きつづける
 let pressing = false, pressTile = '';
 function goToward(e, first) {
-  const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W + cam.x, y = (e.clientY - r.top) / r.height * H + cam.y;
   const tx = Math.floor(x / TS), ty = Math.floor((y - MY) / TS), k = tx + ',' + ty;
   if (!first && k === pressTile) return; pressTile = k;
   if (scene === 'map' && tx === EAST[0] && ty === EAST[1] && pos.x === EAST[0] && pos.y === EAST[1]) return walkPath([[EAST[0] + 1, EAST[1]]]);
@@ -2698,54 +2725,63 @@ function drawMapHeroBody(t) {
 // ---------- 村の マップ（歩いて お店や 看板に 話しかける） ----------
 // 建物の 入り口・村の人・看板に ぶつかると その場所に 入る。下の 道から 村を 出る
 const TOWN = (() => {
-  const g = Array.from({ length: MH }, () => Array(MW).fill(0));
-  for (let x = 1; x < MW - 1; x++) g[4][x] = 1;
-  for (let y = 4; y < MH; y++) g[y][10] = 1;
-  for (const x of [3, 7, 12, 16]) g[3][x] = 1;
-  for (let x = 0; x < MW; x++) g[0][x] = 2;
+  // 40×22。家は 上の 列、まんなかに 広場、下の 道から 村を 出る
+  const g = Array.from({ length: MH }, () => Array(MW).fill(0)), HY = 2; // 家の 上の 段
+  const road = (x0, y0, x1, y1) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) g[y][x] = 1; };
+  road(2, 6, 37, 6);            // 大通り
+  road(20, 6, 20, MH - 1);      // 出口への 道
+  road(6, 13, 34, 13);          // 広場の 道
+  road(6, 6, 6, 13); road(34, 6, 34, 13);
+  const HOUSES = [[5, 'shop', '#e8505b', 'どうぐや'], [13, 'inn', '#4fa3e8', 'やどや'], [24, 'zk', '#9b6fc4', 'ずかん'], [31, 'room', '#6ab04c', 'カエルのへや']];
+  for (const [hx] of HOUSES) { for (let y = HY; y <= HY + 1; y++) for (let x = hx; x < hx + 3; x++) g[y][x] = 2; road(hx + 1, HY + 2, hx + 1, 6); }
+  // 池（右下）
+  for (let y = 15; y <= 18; y++) for (let x = 27; x <= 34; x++) g[y][x] = 4;
+  // ふちの 木（出口は あける）
+  for (let x = 0; x < MW; x++) { g[0][x] = 2; if (x !== 20) g[MH - 1][x] = 2; }
   for (let y = 0; y < MH; y++) { g[y][0] = 2; g[y][MW - 1] = 2; }
-  const HOUSES = [[2, 'shop', '#e8505b', 'どうぐや'], [6, 'inn', '#4fa3e8', 'やどや'], [11, 'zk', '#9b6fc4', 'ずかん'], [15, 'room', '#6ab04c', 'カエルのへや']];
-  for (const [hx] of HOUSES) for (let y = 1; y <= 2; y++) for (let x = hx; x < hx + 3; x++) g[y][x] = 2;
-  for (let y = 7; y <= 9; y++) for (let x = 14; x <= 18; x++) g[y][x] = 4;
-  for (const [x, y] of [[1, 10], [2, 10], [5, 10], [15, 10], [17, 10], [18, 10], [1, 1], [18, 1]]) g[y][x] = 2;
+  // 木立ち（道や お店から はなれた ところ）
+  const R = rng(9), keep = (x, y) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (g[y + dy] || [])[x + dx] === 1 || (g[y + dy] || [])[x + dx] === 4);
+  for (const [cx0, cy0, rx, ry] of [[3, 17, 2.5, 2.5], [11, 18, 3, 1.6], [16, 9.5, 2, 1.4], [26, 10, 2.4, 1.4], [37, 17, 2, 3], [37, 2.5, 1.5, 1.5], [2, 2.5, 1.2, 1.5], [9, 9.5, 1.5, 1.2]])
+    for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) if (((x - cx0) / rx) ** 2 + ((y - cy0) / ry) ** 2 <= 1 && g[y][x] === 0 && !keep(x, y) && R() < .85) g[y][x] = 2;
   // 入り口は 歩けない ふつうの マス（ぶつかると 入る）
-  for (const [hx] of HOUSES) g[2][hx + 1] = 0;
+  for (const [hx] of HOUSES) g[HY + 1][hx + 1] = 0;
   const F = [
-    { x: 3, y: 2, k: 'shop', door: 1, t: 'もぐらの道具屋' },
-    { x: 7, y: 2, k: 'inn', door: 1, t: 'いぬの宿屋' },
-    { x: 12, y: 2, k: 'zk', door: 1, t: 'カワウソのずかん' },
-    { x: 16, y: 2, k: 'room', door: 1, t: 'カエルの へや' },
-    { x: 5, y: 6, k: 'mis', ic: 'board', t: 'ミッション' }, { x: 7, y: 6, k: 'req', ic: 'post', t: 'おつかい' },
-    { x: 13, y: 5, k: 'world', ic: 'stone', t: 'せかいの石碑' }, { x: 3, y: 7, k: 'kigae', ic: 'tent', t: 'きがえ' },
-    { x: 6, y: 8, k: 'match', ic: 'table', t: 'カードあわせ' }, { x: 9, y: 9, k: 'tut', ic: 'sign', t: 'あそびかた' },
-    { x: 13, y: 8, k: 'fish', ic: 'dock', t: 'つり' }, { x: 16, y: 6, k: 'dojo', ic: 'dojo', t: '修練場' },
-    { x: 11, y: 7, k: 'yat', ic: 'stall', t: () => (window.WQ_YATAI || {}).stall || '屋台', if: () => !!window.WQ_YATAI },
-    { x: 2, y: 5, k: 'dun', ic: 'cave', t: '物語ダンジョン', if: () => (window.WQ_STORY || []).length > 0 },
-    { x: 17, y: 5, k: 'ura', ic: 'tower', t: 'かげの塔', if: () => lastDone() }, { x: 18, y: 5, k: 'hard', ic: 'star', t: 'つよさの ほし', if: () => lastDone() }
+    { x: 6, y: HY + 1, k: 'shop', door: 1, t: 'もぐらの道具屋' },
+    { x: 14, y: HY + 1, k: 'inn', door: 1, t: 'いぬの宿屋' },
+    { x: 25, y: HY + 1, k: 'zk', door: 1, t: 'カワウソのずかん' },
+    { x: 32, y: HY + 1, k: 'room', door: 1, t: 'カエルの へや' },
+    { x: 10, y: 8, k: 'mis', ic: 'board', t: 'ミッション' }, { x: 13, y: 8, k: 'req', ic: 'post', t: 'おつかい' },
+    { x: 23, y: 9, k: 'world', ic: 'stone', t: 'せかいの石碑' }, { x: 4, y: 11, k: 'kigae', ic: 'tent', t: 'きがえ' },
+    { x: 12, y: 15, k: 'match', ic: 'table', t: 'カードあわせ' }, { x: 18, y: 18, k: 'tut', ic: 'sign', t: 'あそびかた' },
+    { x: 26, y: 16, k: 'fish', ic: 'dock', t: 'つり' }, { x: 31, y: 14, k: 'dojo', ic: 'dojo', t: '修練場' },
+    { x: 23, y: 15, k: 'yat', ic: 'stall', t: () => (window.WQ_YATAI || {}).stall || '屋台', if: () => !!window.WQ_YATAI },
+    { x: 3, y: 8, k: 'dun', ic: 'cave', t: '物語ダンジョン', if: () => (window.WQ_STORY || []).length > 0 },
+    { x: 36, y: 9, k: 'ura', ic: 'tower', t: 'かげの塔', if: () => lastDone() }, { x: 37, y: 11, k: 'hard', ic: 'star', t: 'つよさの ほし', if: () => lastDone() }
   ];
-  return { g, F, HOUSES, start: [10, 9], exit: [10, 10] };
+  F.forEach(f => { if (!f.door) g[f.y][f.x] = 0; });
+  return { g, F, HOUSES, HY, start: [20, MH - 3], exit: [20, MH - 1], innFront: [14, HY + 2] };
 })();
 const TOWN_ASK = { fish: 'つりを する？（聞き取り）', match: 'カードあわせを する？', dojo: '修練場で 4択の 練習を する？', yat: '屋台で ちゅうもんの 練習を する？', dun: '物語ダンジョンに 入る？', ura: 'かげの塔に いどむ？', hard: 'つよさの ほしを しらべる？', tut: 'あそびかたを 見る？' };
 const townF = (x, y) => TOWN.F.find(f => f.x === x && f.y === y && (!f.if || f.if()));
 const fTitle = f => typeof f.t === 'function' ? f.t() : f.t || (TOWN.F.find(o => o.k === f.k && o.t) || {}).t;
 let townPos = null;
 let _townBg = null; const makeTownBg = () => {
-  const [c, x] = mkHi(W, H), g = TOWN.g, R = rng(5);
-  x.fillStyle = '#4f9a48'; x.fillRect(0, 0, W, H);
+  const [c, x] = mkHi(MAPW, MAPH), g = TOWN.g, R = rng(5), HY = TOWN.HY;
+  x.fillStyle = '#4f9a48'; x.fillRect(0, 0, MAPW, MAPH);
   for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) { x.fillStyle = (tx + ty) & 1 ? '#8be07a' : '#9ce88a'; x.fillRect(tx * TS, MY + ty * TS, TS, TS); }
   // 花
-  for (let i = 0; i < 40; i++) { const fx = R() * W, fy = MY + 20 + R() * 150; const tx = fx / TS | 0, ty = (fy - MY) / TS | 0; if ((g[ty] || [])[tx] !== 0) continue; x.fillStyle = ['#fff', '#ffd23f', '#ff8fa3'][i % 3]; x.beginPath(); x.arc(fx, fy, 1.1, 0, 7); x.fill(); }
+  for (let i = 0; i < 160; i++) { const fx = R() * MAPW, fy = MY + 20 + R() * (MAPH - 30); const tx = fx / TS | 0, ty = (fy - MY) / TS | 0; if ((g[ty] || [])[tx] !== 0) continue; x.fillStyle = ['#fff', '#ffd23f', '#ff8fa3'][i % 3]; x.beginPath(); x.arc(fx, fy, 1.1, 0, 7); x.fill(); }
   // 池
-  toonShape(x, rrP(14 * TS + 1, MY + 7 * TS + 1, 5 * TS - 2, 3 * TS - 2, 10), '#5fb8f0', 1.2);
-  x.strokeStyle = '#ffffffcc'; x.lineWidth = 1; x.lineCap = 'round'; for (const [wx, wy] of [[240, 128], [262, 140], [284, 124], [252, 152]]) { x.beginPath(); x.moveTo(wx, wy); x.quadraticCurveTo(wx + 4, wy - 2, wx + 8, wy); x.stroke(); } x.lineCap = 'butt';
+  toonShape(x, rrP(27 * TS + 1, MY + 15 * TS + 1, 8 * TS - 2, 4 * TS - 2, 14), '#5fb8f0', 1.2);
+  x.strokeStyle = '#ffffffcc'; x.lineWidth = 1; x.lineCap = 'round'; for (const [wx, wy] of [[452, 262], [490, 278], [520, 260], [470, 300], [530, 292]]) { x.beginPath(); x.moveTo(wx, wy); x.quadraticCurveTo(wx + 4, wy - 2, wx + 8, wy); x.stroke(); } x.lineCap = 'butt';
   // 道
   const road = (col, pad) => { x.fillStyle = col; for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 1) { const px = tx * TS, py = MY + ty * TS, on = (dx, dy) => (g[ty + dy] || [])[tx + dx] === 1; x.beginPath(); x.roundRect(px + 2 - pad, py + 2 - pad, TS - 4 + pad * 2, TS - 4 + pad * 2, 4); x.fill(); if (on(1, 0)) x.fillRect(px + 8, py + 2 - pad, TS, TS - 4 + pad * 2); if (on(0, 1)) x.fillRect(px + 2 - pad, py + 8, TS - 4 + pad * 2, TS + 4); } };
   road(INK, LW); road('#f0d9a0', 0);
   // 木
-  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 2 && !TOWN.HOUSES.some(([hx]) => ty >= 1 && ty <= 2 && tx >= hx && tx < hx + 3)) toonDeco(x, 'tree', tx * TS + 8, MY + ty * TS + 15, .55, R());
+  for (let ty = 0; ty < MH; ty++) for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 2 && !TOWN.HOUSES.some(([hx]) => ty >= HY && ty <= HY + 1 && tx >= hx && tx < hx + 3)) toonDeco(x, 'tree', tx * TS + 8, MY + ty * TS + 15, .55, R());
   // 家
   for (const [hx, , roof, label] of TOWN.HOUSES) {
-    const bx = hx * TS + 2, by = MY + TS + 6, bw = 3 * TS - 4;
+    const bx = hx * TS + 2, by = MY + HY * TS + 6, bw = 3 * TS - 4;
     toonShape(x, rrP(bx, by, bw, 24, 2), '#fff3d6', 1.4);
     toonShape(x, P(x => { x.moveTo(bx - 4, by + 2); x.lineTo(bx + bw / 2, by - 13); x.lineTo(bx + bw + 4, by + 2); x.closePath(); }), roof, 1.4);
     toonShape(x, rrP(bx + bw / 2 - 5, by + 11, 10, 13, 3), '#a0612b', .6, 1);
@@ -2754,7 +2790,7 @@ let _townBg = null; const makeTownBg = () => {
     const tw = x.measureText(label).width + 6; toonShape(x, rrP(bx + bw / 2 - tw / 2, by - 21, tw, 9, 4.5), '#fff', .8, .9); x.fillStyle = INK; x.fillText(label, bx + bw / 2, by - 16.3);
   }
   // 出口の 矢印
-  x.fillStyle = INK; x.font = '900 7px "M PLUS Rounded 1c", sans-serif'; x.textAlign = 'center'; x.fillText('▼ 村を出る', 10 * TS + 8, MY + 10 * TS + 9);
+  x.fillStyle = INK; x.font = '900 7px "M PLUS Rounded 1c", sans-serif'; x.textAlign = 'center'; x.fillText('▼ 村を出る', TOWN.exit[0] * TS + 8, MY + TOWN.exit[1] * TS + 9);
   return c;
 };
 function drawTownIcon(f, t) {
@@ -2780,7 +2816,7 @@ function drawTown(t) {
   for (const f of fs.filter(f => f.spr)) { const sp = SPR[f.spr] && SPR[f.spr][0]; if (!sp) continue; const w = sp.width / 2, h = sp.height / 2, x = f.x * TS + 8, y = MY + f.y * TS + 15; cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, w / 3, 1.6, 0, 0, 7); cx.fill(); cx.drawImage(sp, x - w / 2, y - h - Math.abs(Math.sin(t / 500 + f.x)) * .8, w, h); }
   // 近くの ものの 名前
   cx.font = '900 6px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-  for (const f of fs) { if (Math.abs(f.x - pos.x) + Math.abs(f.y - pos.y) > 2) continue; const s = fTitle(f), tw = cx.measureText(s).width + 7, x = Math.min(W - tw / 2 - 2, Math.max(tw / 2 + 2, f.x * TS + 8)), y = MY + f.y * TS - (f.spr ? 15 : 9); toonShape(cx, rrP(x - tw / 2, y - 5, tw, 10, 5), '#fff', .8, .9); cx.fillStyle = INK; cx.fillText(s, x, y + .3); }
+  for (const f of fs) { if (Math.abs(f.x - pos.x) + Math.abs(f.y - pos.y) > 2) continue; const s = fTitle(f), tw = cx.measureText(s).width + 7, x = Math.min(cam.x + W - tw / 2 - 2, Math.max(cam.x + tw / 2 + 2, f.x * TS + 8)), y = MY + f.y * TS - (f.spr ? 15 : 9); toonShape(cx, rrP(x - tw / 2, y - 5, tw, 10, 5), '#fff', .8, .9); cx.fillStyle = INK; cx.fillText(s, x, y + .3); }
   drawMapHero(t);
 }
 function renderTown(keepMsg) {
