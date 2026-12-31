@@ -78,7 +78,7 @@ function sprite(rows, pal, white) {
   return c;
 }
 // キャラはユーザーの絵を そのまま 使う（sprites/*.png は 4倍の 大きさ、tools/make-art.html で作る）
-const SPR_NAMES = ['hero', 'mogura', 'tamarin', 'kumaki', 'megane', 'inu', 'karasu', 'tori', 'same', 'wani', 'kawauso', 'ninja', 'ebi', 'kani', 'kaika', 'saboten', 'shiro', 'yonin', 'budou', 'budou2', 'aiai'];
+const SPR_NAMES = ['hero', 'mogura', 'tamarin', 'kumaki', 'megane', 'inu', 'karasu', 'tori', 'same', 'wani', 'kawauso', 'ninja', 'ebi', 'kani', 'kaika', 'saboten', 'shiro', 'yonin', 'budou', 'budou2', 'aiai', 't_boy', 't_houki', 't_pocha', 't_wao', 't_sakana', 't_cheeta', 't_hari', 't_pug', 't_pen', 't_hamu'];
 const SPR = {};
 function whiteOf(img) { const c = mk(img.width * HI, img.height * HI), x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return hiWrap(c); }
 const sprReady = Promise.all(SPR_NAMES.map(n => new Promise(r => { const i = new Image(); i.onload = () => { hiWrap(i); SPR[n] = [i, whiteOf(i)]; r(); }; i.onerror = () => r(); i.src = 'sprites/' + n + '.png'; })));
@@ -1330,6 +1330,19 @@ const FOLK_KINDS = [
   { k: 'gakushi', nm: '旅の 楽師', ev: 'listen', hi: '楽器を ならしている。' },
   { k: 'tabibito', nm: '旅人', ev: 'rumor', hi: 'この あたりの うわさを 知っている みたい。' }
 ];
+// ユーザーの 絵の 旅の人（ときどき まざる。ふだんは 上の 丸い キャラ）
+const FOLK_ART = [
+  { spr: 't_boy', nm: 'げんきな 男の子', ev: 'riddle', hi: 'こっちに 手を ふっている。' },
+  { spr: 't_houki', nm: 'そうじの 人', ev: 'rumor', hi: 'ほうきで 道を はいている。' },
+  { spr: 't_pocha', nm: 'のんびり 行商人', ev: 'shop', hi: 'ねころんで 電話を している。' },
+  { spr: 't_wao', nm: 'ワオキツネザルの 旅人', ev: 'rumor', hi: 'しっぽを ゆらして あたりを 見ている。' },
+  { spr: 't_sakana', nm: 'さかな売りの 鳥', ev: 'shop', hi: 'とれたての 魚を もっている。' },
+  { spr: 't_cheeta', nm: 'チーター', ev: 'listen', hi: '耳を ぴんと 立てている。' },
+  { spr: 't_hari', nm: 'ハリネズミ', ev: 'lost', hi: 'きょろきょろ なにかを さがしている。' },
+  { spr: 't_pug', nm: 'パグ', ev: 'riddle', hi: 'しっぽを ふって まっている。' },
+  { spr: 't_pen', nm: 'ものしりペンギン', ev: 'scholar', hi: 'むずかしい かおで 考えごとを している。' },
+  { spr: 't_hamu', nm: 'ハムスター', ev: 'lost', hi: 'ほっぺを ふくらませて こまっている。' }
+];
 const FOLK_COL = ['#ffd6a5', '#caffbf', '#9bf6ff', '#bdb2ff', '#ffc6ff', '#fdffb6', '#ffadad'];
 // まめの 形の からだ＋役の 小物（ユーザーの 絵ではない、コードで かく 汎用キャラ）
 function folkArt(x, k, body) {
@@ -1374,7 +1387,9 @@ function folkGen(a) {
   const kinds = shuffle(FOLK_KINDS.slice()), out = [];
   for (let n = 0; n < 300 && out.length < 3 && cand.length; n++) {
     const [x, y] = pick(cand); if (out.some(f => Math.abs(f.x - x) + Math.abs(f.y - y) < 7)) continue;
-    const K = kinds[out.length]; out.push({ x, y, k: K.k, nm: K.nm, ev: K.ev, hi: K.hi, ci: Math.random() * FOLK_COL.length | 0, done: false, ph: Math.random() * 6 });
+    // 3人の うち 1人までは ときどき ユーザーの 絵の キャラに する
+    const art = !out.some(f => f.spr) && Math.random() < .35 ? pick(FOLK_ART.filter(A => SPR[A.spr])) : null;
+    const K = art || kinds[out.length]; out.push({ x, y, k: K.k, spr: K.spr, nm: K.nm, ev: K.ev, hi: K.hi, ci: Math.random() * FOLK_COL.length | 0, done: false, ph: Math.random() * 6 });
   }
   return out;
 }
@@ -1386,9 +1401,11 @@ function folkList() {
 const folkAt = (x, y) => scene === 'map' ? folkList().find(f => !f.done && f.x === x && f.y === y) : null;
 function drawFolk(t) {
   for (const f of folkList()) {
-    if (f.done) continue; const sp = folkSpr(f.k, f.ci), x = f.x * TS + 8, y = MY + f.y * TS + 15;
+    if (f.done) continue; const x = f.x * TS + 8, y = MY + f.y * TS + 15, bob = Math.abs(Math.sin(t / 420 + f.ph)) * .8;
     cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, 5, 1.6, 0, 0, 7); cx.fill();
-    cx.drawImage(sp, x - 12, y - 27 - Math.abs(Math.sin(t / 420 + f.ph)) * .8, 24, 28);
+    const us = f.spr && SPR[f.spr] && SPR[f.spr][0];
+    if (us) { const w = us.width / 2, h = us.height / 2; cx.drawImage(us, Math.round(x - w / 2), Math.round(y - h - bob), w, h); }
+    else cx.drawImage(folkSpr(f.k, f.ci), x - 12, y - 27 - bob, 24, 28);
     if ((t / 500 + f.ph | 0) % 3 === 0) { cx.fillStyle = INK; cx.font = '900 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('…', x + 7, y - 24); }
   }
 }
