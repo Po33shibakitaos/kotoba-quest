@@ -171,7 +171,7 @@ function camUpdate() {
   cam.x = Math.round(Math.max(0, Math.min(MAPW - W, hx - W / 2)) * HI) / HI;
   cam.y = Math.round(Math.max(0, Math.min(MAPH - H, hy - H / 2)) * HI) / HI;
 }
-const CHESTS = [];
+const CHESTS = [], GATES = []; // GATES：ふしぎな門（エリアごとに 1つ）
 function makeGrid(a) {
   const R = rng(a * 53 + 11), g = Array.from({ length: MH }, () => Array(MW).fill(0));
   const line = ([x0, y0], [x1, y1], hFirst) => {
@@ -208,6 +208,7 @@ function makeGrid(a) {
   // 入り口のまわりは あける
   [VILLAGE, WEST, EAST, ...pts].forEach(([px, py]) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const row = g[py + dy]; if (row && row[px + dx] === 2) row[px + dx] = 0; }));
   CHESTS[a] = placeChests(g, a, R);
+  GATES[a] = placeGate(g, a, R);
   return g;
 }
 const GRID = AREAS.map((_, a) => makeGrid(a));
@@ -571,7 +572,7 @@ function fieldStatus() {
 function showStatus() {
   if (!me.st) return; sfx('sel');
   const W0 = WEAPONS[me.st.wep], A0 = ARMORS[me.st.arm], it = me.items || {};
-  msgEl.innerHTML = `<b>つよさ</b>　カエル Lv${me.st.lv}（つぎの レベルまで あと ${needExp(me.st.lv) - me.st.exp}）<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}　こうげき ${atkOf()}　まもり ${defOf()}<br>ぶき：${esc(W0.name)}　よろい：${esc(A0.name)}<br>コイン ${me.coins || 0}　やくそう ${it.yaku || 0}　ひかりの石 ${it.ishi || 0}　カード ${Object.keys(save.cards).length}/${WORDS.length}</span>`;
+  msgEl.innerHTML = `<b>つよさ</b>　カエル Lv${me.st.lv}（つぎの レベルまで あと ${needExp(me.st.lv) - me.st.exp}）<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}　こうげき ${atkOf()}　まもり ${defOf()}<br>ぶき：${esc(W0.name)}　よろい：${esc(A0.name)}<br>コイン ${me.coins || 0}　やくそう ${it.yaku || 0}　ひかりの石 ${it.ishi || 0}　カード ${Object.keys(save.cards).length}/${WORDS.length}<br>コレクション ${Object.keys(me.coll || {}).length}こ${Object.keys(me.coll || {}).length ? '：' + Object.keys(me.coll).map(a => esc(collName(+a))).join('・') : '（ふしぎな 門の 先で 見つかる）'}</span>`;
 }
 // 敵の まど：右上に なまえ・Lv・HP
 function foeShow(E) { foe.max = E.max || 0; foe.hp = Math.max(0, E.hp); foe.nm = E.name; foe.lv = E.lv || 0; }
@@ -618,7 +619,7 @@ function drawMap(t) {
   const canE = area < AREAS.length - 1 && areaOf(maxOpen()) > area, canW = area > 0;
   const arrow = ([tx, ty], dir, on) => { const x = tx * TS + 8, y = MY + ty * TS + 8; cx.fillStyle = on ? ((t / 400 | 0) % 2 ? '#fff' : '#ffd23f') : '#00000066'; for (let i = 0; i < 5; i++) cx.fillRect(x + dir * (i - 2) - (dir < 0 ? 0 : 0), y - (4 - i), 1, (4 - i) * 2 + 1); };
   arrow(EAST, 1, canE); if (canW) arrow(WEST, -1, true);
-  drawChests(t); drawNpcs(t);
+  drawGate(t); drawColl(t); drawChests(t); drawNpcs(t); drawFolk(t);
   // 主人公（半分の大きさ）
   drawMapHero(t);
 }
@@ -1295,7 +1296,7 @@ async function talkNpc(id) {
 const NPCPOS = AREAS.map((_, a) => {
   const g = GRID[a], R = rng(a * 71 + 5), ids = npcIds(a), cand = [], out = {};
   const special = (x, y) => [VILLAGE, WEST, EAST, ...SPOTS].some(([sx, sy]) => Math.abs(sx - x) + Math.abs(sy - y) <= 1);
-  for (let y = 1; y < MH - 1; y++) for (let x = 2; x < MW - 2; x++) if (g[y][x] !== 1 && g[y][x] !== 5 && !special(x, y) && !(CHESTS[a] || []).some(c => Math.abs(c.x - x) + Math.abs(c.y - y) <= 1) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g[y + dy][x + dx] === 1)) cand.push([x, y]);
+  for (let y = 1; y < MH - 1; y++) for (let x = 2; x < MW - 2; x++) if (g[y][x] !== 1 && g[y][x] !== 5 && g[y][x] !== 6 && !special(x, y) && !(GATES[a] && Math.abs(GATES[a].x - x) + Math.abs(GATES[a].y - y) <= 2) && !(CHESTS[a] || []).some(c => Math.abs(c.x - x) + Math.abs(c.y - y) <= 1) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g[y + dy][x + dx] === 1)) cand.push([x, y]);
   const used = [];
   ids.forEach(id => {
     for (let n = 0; n < 200 && cand.length; n++) {
@@ -1318,6 +1319,201 @@ function drawNpcs(t) {
   }
 }
 
+
+// ---------- 旅の人（汎用NPC）・ふしぎな門・コレクション ----------
+// 旅の人：エリアに 来るたびに 3人、道の 少し 外に 立つ（道を 歩くだけなら ぶつからない）
+const FOLK_KINDS = [
+  { k: 'kodomo', nm: 'まちの 子ども', ev: 'riddle', hi: 'なぞなぞを 出したくて うずうず している。' },
+  { k: 'gakusha', nm: 'ことば学者', ev: 'scholar', hi: 'ぶあつい 本を よんでいる。' },
+  { k: 'obaa', nm: 'おばあさん', ev: 'lost', hi: 'なにかを さがしている みたい。' },
+  { k: 'shounin', nm: '行商人', ev: 'shop', hi: '大きな にもつを せおっている。' },
+  { k: 'gakushi', nm: '旅の 楽師', ev: 'listen', hi: '楽器を ならしている。' },
+  { k: 'tabibito', nm: '旅人', ev: 'rumor', hi: 'この あたりの うわさを 知っている みたい。' }
+];
+const FOLK_COL = ['#ffd6a5', '#caffbf', '#9bf6ff', '#bdb2ff', '#ffc6ff', '#fdffb6', '#ffadad'];
+// まめの 形の からだ＋役の 小物（ユーザーの 絵ではない、コードで かく 汎用キャラ）
+function folkArt(x, k, body) {
+  const sm = k === 'kodomo';
+  x.save(); if (sm) { x.translate(11, 25); x.scale(.86, .86); x.translate(-11, -25); }
+  const sh = (p, col, o = .8, lw = 1) => toonShape(x, p, col, o, lw);
+  if (k === 'shounin') sh(rrP(2, 11, 9, 11, 3), '#a0612b');                       // せなかの にもつ
+  if (k === 'obaa') { x.strokeStyle = INK; x.lineWidth = 1.6; x.lineCap = 'round'; x.beginPath(); x.moveTo(18.5, 25); x.lineTo(18.5, 13); x.quadraticCurveTo(18.5, 10.5, 16.5, 11); x.stroke(); x.strokeStyle = '#a0612b'; x.lineWidth = .8; x.stroke(); x.lineCap = 'butt'; }
+  if (k === 'tabibito') { x.strokeStyle = INK; x.lineWidth = 1.6; x.lineCap = 'round'; x.beginPath(); x.moveTo(19, 25.5); x.lineTo(19.5, 9); x.stroke(); x.strokeStyle = '#c48a52'; x.lineWidth = .8; x.stroke(); x.lineCap = 'butt'; }
+  if (k === 'kodomo') { x.strokeStyle = INK; x.lineWidth = .5; x.beginPath(); x.moveTo(16, 18); x.quadraticCurveTo(20, 12, 19, 6); x.stroke(); sh(P(c => c.ellipse(19, 4.5, 3, 3.6, 0, 0, 7)), '#ff6b8a', .6, .9); }
+  sh(P(c => { c.ellipse(8.3, 24.6, 2.4, 1.4, 0, 0, 7); }), shade(body, -60), .4, .8); sh(P(c => { c.ellipse(13.7, 24.6, 2.4, 1.4, 0, 0, 7); }), shade(body, -60), .4, .8);
+  sh(P(c => c.ellipse(11, 17.5, 6.6, 7, 0, 0, 7)), body, 1, 1.1);                    // からだ
+  if (k === 'obaa') sh(P(c => { c.moveTo(4.6, 19); c.quadraticCurveTo(11, 23.5, 17.4, 19); c.lineTo(17.2, 21.5); c.quadraticCurveTo(11, 25.5, 4.8, 21.5); c.closePath(); }), '#9b6fc4', .3, .8);
+  if (k === 'tabibito') sh(P(c => { c.moveTo(5, 19.6); c.quadraticCurveTo(11, 22.5, 17, 19.6); c.lineTo(16.6, 21.6); c.quadraticCurveTo(11, 24.4, 5.4, 21.6); c.closePath(); }), '#e8505b', .3, .8);
+  // かお
+  x.fillStyle = INK; x.beginPath(); x.arc(8.8, 16.2, .9, 0, 7); x.arc(13.2, 16.2, .9, 0, 7); x.fill();
+  x.fillStyle = '#ff8fa366'; x.beginPath(); x.ellipse(7, 18.4, 1.4, .8, 0, 0, 7); x.ellipse(15, 18.4, 1.4, .8, 0, 0, 7); x.fill();
+  x.strokeStyle = INK; x.lineWidth = .6; x.beginPath(); x.arc(11, 17.8, 1.1, .3, Math.PI - .3); x.stroke();
+  if (k === 'gakusha') { x.strokeStyle = INK; x.lineWidth = .7; x.beginPath(); x.arc(8.8, 16.2, 2, 0, 7); x.moveTo(15.2, 16.2); x.arc(13.2, 16.2, 2, 0, 7); x.moveTo(10.8, 16.2); x.lineTo(11.2, 16.2); x.stroke(); sh(rrP(14, 19, 6, 5, 1), '#4fa3e8', .4, .8); x.fillStyle = '#fff'; x.fillRect(14.8, 20, .6, 3); sh(P(c => { c.moveTo(7, 11.5); c.quadraticCurveTo(11, 8.5, 15, 11.5); c.quadraticCurveTo(11, 10.5, 7, 11.5); }), '#eee', .2, .7); }
+  if (k === 'obaa') sh(circleP(11, 9.6, 2.8), '#d9d4e3', .5, .9);
+  if (k === 'kodomo') { sh(P(c => { c.moveTo(4.6, 13); c.quadraticCurveTo(11, 4.5, 17.4, 13); c.closePath(); }), '#e8505b', .5, .9); sh(rrP(11, 11.6, 8, 1.8, .9), '#c0392b', .3, .7); }
+  if (k === 'shounin') { sh(P(c => { c.moveTo(5.2, 12.6); c.quadraticCurveTo(11, 6, 16.8, 12.6); c.closePath(); }), '#6ab04c', .5, .9); x.fillStyle = '#fff'; x.beginPath(); x.arc(11, 9.6, .9, 0, 7); x.fill(); }
+  if (k === 'gakushi') { sh(P(c => { c.moveTo(3.5, 12.5); c.quadraticCurveTo(11, 5, 18.5, 12.5); c.closePath(); }), '#9b6fc4', .5, .9); sh(P(c => { c.moveTo(14, 9); c.quadraticCurveTo(20, 3, 21, 1.5); c.quadraticCurveTo(18, 7, 14.8, 10); c.closePath(); }), '#ffd23f', .2, .7); sh(P(c => c.ellipse(16.5, 21, 3, 2.4, -.5, 0, 7)), '#f0a050', .4, .8); x.strokeStyle = INK; x.lineWidth = .8; x.beginPath(); x.moveTo(18, 19.5); x.lineTo(21, 15.5); x.stroke(); }
+  if (k === 'tabibito') { sh(P(c => c.ellipse(11, 11.8, 9, 2.2, 0, 0, 7)), '#a0612b', .5, .9); sh(P(c => { c.moveTo(6.6, 11.6); c.quadraticCurveTo(7, 5.5, 11, 5.5); c.quadraticCurveTo(15, 5.5, 15.4, 11.6); c.closePath(); }), '#c48a52', .3, .9); }
+  x.restore();
+}
+const FOLK_SPR = {};
+function folkSpr(k, ci) { const key = k + ci; if (!FOLK_SPR[key]) { const [c, x] = mkHi(24, 28); folkArt(x, k, FOLK_COL[ci % FOLK_COL.length]); FOLK_SPR[key] = c; } return FOLK_SPR[key]; }
+const roadDist = (g, x, y) => { let d = 9; for (let yy = y - 2; yy <= y + 2; yy++) for (let xx = x - 2; xx <= x + 2; xx++) if ((g[yy] || [])[xx] === 1) d = Math.min(d, Math.abs(xx - x) + Math.abs(yy - y)); return d; };
+// 歩いて 行ける マス（門・宝箱・村人の ところで 止まる）
+function reachSet(a) {
+  const g = GRID[a], stop = new Set([...Object.values(NPCPOS[a] || {}), ...(CHESTS[a] || []).map(c => [c.x, c.y])].map(p => p.join())), seen = new Set([VILLAGE.join()]), q = [VILLAGE];
+  while (q.length) { const [x, y] = q.shift(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, k = nx + ',' + ny, t = (g[ny] || [])[nx]; if (t == null || seen.has(k) || t === 2 || t === 4 || t === 5 || t === 6) continue; seen.add(k); if (!stop.has(k)) q.push([nx, ny]); } }
+  return seen;
+}
+let folkNow = { a: -1, list: [], t: 0 };
+function folkGen(a) {
+  const g = GRID[a], rs = reachSet(a), pts = SPOTS.slice(0, Math.max(1, stagesIn(a).length));
+  const busy = [VILLAGE, WEST, EAST, ...pts, ...Object.values(NPCPOS[a] || {}), ...(CHESTS[a] || []).map(c => [c.x, c.y]), ...(GATES[a] ? [[GATES[a].x, GATES[a].y], [GATES[a].cx, GATES[a].cy]] : [])];
+  const cand = [];
+  for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) if (g[y][x] === 0 && rs.has(x + ',' + y) && roadDist(g, x, y) === 2 && !busy.some(([bx, by]) => Math.abs(bx - x) + Math.abs(by - y) < 3)) cand.push([x, y]);
+  const kinds = shuffle(FOLK_KINDS.slice()), out = [];
+  for (let n = 0; n < 300 && out.length < 3 && cand.length; n++) {
+    const [x, y] = pick(cand); if (out.some(f => Math.abs(f.x - x) + Math.abs(f.y - y) < 7)) continue;
+    const K = kinds[out.length]; out.push({ x, y, k: K.k, nm: K.nm, ev: K.ev, hi: K.hi, ci: Math.random() * FOLK_COL.length | 0, done: false, ph: Math.random() * 6 });
+  }
+  return out;
+}
+function folkList() {
+  const now = Date.now();
+  if (folkNow.a !== area || (folkNow.list.every(f => f.done) && now - folkNow.t > 120000)) folkNow = { a: area, list: folkGen(area), t: now };
+  return folkNow.list;
+}
+const folkAt = (x, y) => scene === 'map' ? folkList().find(f => !f.done && f.x === x && f.y === y) : null;
+function drawFolk(t) {
+  for (const f of folkList()) {
+    if (f.done) continue; const sp = folkSpr(f.k, f.ci), x = f.x * TS + 8, y = MY + f.y * TS + 15;
+    cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, 5, 1.6, 0, 0, 7); cx.fill();
+    cx.drawImage(sp, x - 12, y - 27 - Math.abs(Math.sin(t / 420 + f.ph)) * .8, 24, 28);
+    if ((t / 500 + f.ph | 0) % 3 === 0) { cx.fillStyle = INK; cx.font = '900 7px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('…', x + 7, y - 24); }
+  }
+}
+// おばあさんの おとしもの（学んでいる ことばの 名前で 言う）
+const LOST = [
+  { j: 'めがね', n: { ko: '안경', en: 'glasses', zh: '眼镜', fr: 'lunettes', it: 'occhiali' } },
+  { j: 'かぎ', n: { ko: '열쇠', en: 'key', zh: '钥匙', fr: 'clé', it: 'chiave' } },
+  { j: 'ぼうし', n: { ko: '모자', en: 'hat', zh: '帽子', fr: 'chapeau', it: 'cappello' } },
+  { j: 'かさ', n: { ko: '우산', en: 'umbrella', zh: '雨伞', fr: 'parapluie', it: 'ombrello' } },
+  { j: 'さいふ', n: { ko: '지갑', en: 'wallet', zh: '钱包', fr: 'portefeuille', it: 'portafoglio' } },
+  { j: 'てぶくろ', n: { ko: '장갑', en: 'gloves', zh: '手套', fr: 'gants', it: 'guanti' } },
+  { j: 'とけい', n: { ko: '시계', en: 'watch', zh: '手表', fr: 'montre', it: 'orologio' } },
+  { j: 'かばん', n: { ko: '가방', en: 'bag', zh: '包', fr: 'sac', it: 'borsa' } }
+];
+async function folkTalk(f) {
+  const a = area, nm = esc(f.nm);
+  msgEl.innerHTML = `<b>${nm}</b>が いる。<span class="tr">${esc(f.hi)}</span>`;
+  if ((await buttons(['話しかける', 'やめる'])) !== 0) { sfx('sel'); return renderMap(true); }
+  const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]), w = reviewPick(pool.length ? pool : STAGES[0]);
+  let ok = false, gift = '';
+  const coin = n => { me.coins = (me.coins || 0) + n; return `コイン +${n}`; };
+  if (f.ev === 'riddle') {
+    await say(`<b>${nm}</b>「ねえねえ、なぞなぞ だよ！　わかるかな？」`); await sleep(400);
+    ok = await quizWord(w, 0); if (ok) gift = coin(3 + Math.round(effA(a) * 2));
+  } else if (f.ev === 'scholar') {
+    await say(`<b>${nm}</b>「ふむ。きみ、この ことばは 知っているかね？」`); await sleep(400);
+    ok = await quizWord(w, w.s && !w.free ? 3 : 1);
+    if (ok) { gift = coin(2) + '・けいけんち +' + (6 + a * 2); await gainExp(6 + a * 2); }
+  } else if (f.ev === 'lost') {
+    const L = pick(LOST), ch = shuffle([L, ...shuffle(LOST.filter(o => o !== L)).slice(0, 3)]);
+    speak(L.n[D.lang] || L.n.en);
+    await say(`<b>${nm}</b>「「${ko(L.n[D.lang] || L.n.en)}」を おとして しまってねえ…」<span class="tr">なにを おとしたのかな？</span>`);
+    const i = await buttons(ch.map(o => o.j), 'row'); ok = ch[i] === L;
+    if (ok) { me.items.yaku += 1; gift = 'やくそう ×1・' + coin(2); await say(`あたりを さがすと、${L.j}が 見つかった！`); await sleep(300); }
+    else await say(`<b>${nm}</b>「ちがう ちがう、「${ko(L.n[D.lang] || L.n.en)}」は「${L.j}」の ことよ。」`);
+  } else if (f.ev === 'shop') {
+    const price = 14 + Math.round(effA(a) * 3);
+    await say(`<b>${nm}</b>「ひかりの石、コイン ${price}まい だよ。クイズに こたえられたら はんがくに するよ！」`); await sleep(400);
+    ok = await quizWord(w, 1); const p = ok ? Math.ceil(price / 2) : price;
+    const can = (me.coins || 0) >= p;
+    await say(`<b>${nm}</b>「${ok ? 'おみごと！ はんがくの ' : ''}コイン ${p}まい。どうする？」${can ? '' : '<span class="tr">コインが たりない…</span>'}`);
+    const i = await buttons(can ? [`買う（コイン ${p}）`, 'やめる'] : ['やめる'], 'row');
+    if (can && i === 0) { me.coins -= p; me.items.ishi += 1; gift = 'ひかりの石 ×1'; sfx('card'); }
+  } else if (f.ev === 'listen') {
+    await say(`<b>${nm}</b>「わたしの うたう ことば、なんの 意味か わかるかい？」`); await sleep(400);
+    ok = await quizWord(w, me.tts ? 2 : 0); if (ok) { gift = coin(3); if (Math.random() < .4) { me.items.yaku += 1; gift += '・やくそう ×1'; } }
+  } else {
+    const G = GATES[a], R = G && gateRule(a);
+    await say(`<b>${nm}</b>「${G && !gateOpen(a) ? `この あたりに ふしぎな 門が あるそうだ。${esc(R.t)}と ひらくらしい。` : (CHESTS[a] || []).some((c, i) => c.hidden && !chestOpen(a, i)) ? '木の あいだに すきまが ある、という うわさだよ。' : 'この エリアの ひみつは もう 知っている みたいだね。'}」`); await sleep(500);
+    await say(`<b>${nm}</b>「ついでに ひとつ。これは わかるかな？」`); await sleep(300);
+    ok = await quizWord(w, 0); if (ok) gift = coin(2);
+  }
+  f.done = true;
+  if (ok) { sfx('card'); me.folkA = me.folkA || {}; me.folkA[a] = (me.folkA[a] || 0) + 1; me.cnt.folk = (me.cnt.folk || 0) + 1; }
+  store(); hud();
+  if (ok || gift) await say(`<b>${nm}</b>「ありがとう！　たすかったよ。」${gift ? `<span class="tr">${gift}</span>` : ''}`);
+  else if (f.ev !== 'lost') await say(`<b>${nm}</b>「「${ko(w.w)}」は「${esc(w.m)}」だよ。また どこかで 会おう。」`);
+  await buttons(['▶ もどる']); checkMissions(); renderMap(true);
+}
+// ふしぎな門：道 → 門(6) → 小さな 広場 → コレクションの 宝箱。条件を みたすと ひらく
+function placeGate(g, a, R) {
+  const pts = SPOTS.slice(0, Math.max(1, stagesIn(a).length)), N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const special = (x, y) => [VILLAGE, WEST, EAST, ...pts, ...(CHESTS[a] || []).map(c => [c.x, c.y])].some(([sx, sy]) => Math.abs(sx - x) + Math.abs(sy - y) <= 2);
+  for (let n = 0; n < 800; n++) {
+    const ox = 2 + (R() * (MW - 4) | 0), oy = 2 + (R() * (MH - 4) | 0); if (g[oy][ox] !== 1) continue;
+    const [dx, dy] = N4[R() * 4 | 0], lx = -dy, ly = dx, at = (d, l) => [ox + dx * d + lx * l, oy + dy * d + ly * l];
+    const gate = at(1, 0), room = [], ring = [];
+    for (let d = 2; d <= 3; d++) for (let l = -1; l <= 1; l++) room.push(at(d, l));
+    for (let l = -2; l <= 2; l++) ring.push(at(4, l));
+    for (let d = 1; d <= 3; d++) for (const l of d === 1 ? [-2, -1, 1, 2] : [-2, 2]) ring.push(at(d, l));
+    const inner = ([x, y]) => x >= 1 && y >= 1 && x < MW - 1 && y < MH - 1, inb = ([x, y]) => x >= 0 && y >= 0 && x < MW && y < MH;
+    if (![gate, ...room].every(inner) || !ring.every(inb)) continue;
+    if ([gate, ...room, ...ring].some(([x, y]) => g[y][x] === 1 || g[y][x] === 5 || special(x, y))) continue;
+    g[gate[1]][gate[0]] = 6; room.forEach(([x, y]) => g[y][x] = 0); ring.forEach(([x, y]) => g[y][x] = 2);
+    const [cxp, cyp] = at(3, 0);
+    return { x: gate[0], y: gate[1], cx: cxp, cy: cyp };
+  }
+  return null;
+}
+const gateOpen = a => !!(me.gate && me.gate[a]);
+function gateRule(a) {
+  const ss = stagesIn(a), k = Math.min(3, ss.length);
+  if (a % 3 === 0) return { t: `この エリアの ステージを ${k}つ クリアする`, v: () => ss.filter(s => save.cleared[s] > 0).length, n: k };
+  if (a % 3 === 1) return { t: 'この エリアで 旅の人の おねがいを 3回 かなえる', v: () => (me.folkA || {})[a] || 0, n: 3 };
+  const n = Math.min(MISSIONS.length, 2 + (a / 3 | 0) * 2);
+  return { t: `ミッションを ${n}こ たっせいする`, v: () => Object.values(me.mis || {}).filter(v => v === 'done' || v === 'got').length, n };
+}
+const gateOk = a => { const r = gateRule(a); return r.v() >= r.n; };
+const COLLECT = [['ほしの かけら', '#ffe066'], ['にじいろの はね', '#ff8fb8'], ['ふるい ちず', '#e8c48a'], ['こだまの 貝がら', '#8fd3ff'], ['もりの どんぐり', '#c97f3c'], ['ゆきの けっしょう', '#dff3ff'], ['うみの ガラス', '#5fd0c0'], ['おしろの メダル', '#ffd23f'], ['ことばの たね', '#7bd389'], ['つきの いし', '#b3a6d6'], ['ひだまりの 花', '#ffb347'], ['よぞらの ビーズ', '#6a7cff']];
+const collName = a => COLLECT[a % COLLECT.length][0] + (a >= COLLECT.length ? ` その${(a / COLLECT.length | 0) + 1}` : '');
+const collHave = a => !!(me.coll && me.coll[a]);
+const collAt = (x, y) => scene === 'map' && GATES[area] && GATES[area].cx === x && GATES[area].cy === y;
+async function gateBump() {
+  const a = area, r = gateRule(a); walkQueue = []; held = null;
+  if (gateOpen(a)) return true;
+  if (r.v() < r.n) { sfx('miss'); await say(`ふしぎな 門だ。かたく とじている。<span class="tr">ひらく じょうけん：${esc(r.t)}（いま ${Math.min(r.v(), r.n)}/${r.n}）</span>`); renderMap(true); return false; }
+  me.gate = me.gate || {}; me.gate[a] = 1; me.cnt.gate = (me.cnt.gate || 0) + 1; store(); sfx('win');
+  await say(`ふしぎな 門が しずかに ひらいた！<span class="tr">${esc(r.t)}　たっせい</span>`); checkMissions(); renderMap(true); return false;
+}
+async function openColl() {
+  const a = area; walkQueue = []; held = null;
+  if (collHave(a)) { await say(`からっぽの 宝箱だ。（「${esc(collName(a))}」は もう もっている）`); renderMap(true); return; }
+  await say('きらきら ひかる 宝箱だ！　ことばの かぎが かかっている。'); await sleep(400);
+  const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]), w = reviewPick(pool.length ? pool : STAGES[0]);
+  const ok = await quizWord(w, w.s && !w.free ? 3 : 1);
+  if (!ok) { await say('かぎが あかない…　また ちょうせんしてね。'); await buttons(['マップにもどる']); return renderMap(); }
+  me.coll = me.coll || {}; me.coll[a] = 1; const coins = Math.round(40 + effA(a) * 15); me.coins = (me.coins || 0) + coins; me.items.ishi += 1; sfx('win');
+  store(); hud(); await say(`コレクション「${esc(collName(a))}」を 手に いれた！<span class="tr">コイン ${coins}・ひかりの石 ×1　（コレクション ${Object.keys(me.coll).length}こ め）</span>`);
+  checkMissions(); await buttons(['マップにもどる']); renderMap();
+}
+function drawGate(t) {
+  const G = GATES[area]; if (!G) return;
+  const x = G.x * TS, y = MY + G.y * TS, op = gateOpen(area);
+  if (!op && gateOk(area)) { const k = .5 + Math.sin(t / 250) * .5, gr = cx.createRadialGradient(x + 8, y + 8, 1, x + 8, y + 8, 14); gr.addColorStop(0, `rgba(255,224,102,${.6 * k})`); gr.addColorStop(1, 'rgba(255,224,102,0)'); cx.fillStyle = gr; cx.fillRect(x - 6, y - 6, 28, 28); }
+  toonShape(cx, rrP(x + 1, y - 4, 3.5, 19, 1), '#b3a6d6', .8, .9); toonShape(cx, rrP(x + 11.5, y - 4, 3.5, 19, 1), '#b3a6d6', .8, .9);
+  toonShape(cx, rrP(x - .5, y - 6, 17, 4, 1.5), '#8a7bb0', .8, .9);
+  if (!op) { cx.fillStyle = INK; for (let i = 0; i < 3; i++) cx.fillRect(x + 5.6 + i * 2.2, y - 2, .9, 16); toonShape(cx, rrP(x + 5.5, y + 5, 5, 4.5, 1), '#ffd23f', .4, .7); cx.fillStyle = INK; cx.fillRect(x + 7.6, y + 6.4, .9, 1.8); }
+}
+function drawColl(t) {
+  const G = GATES[area]; if (!G) return;
+  const x = G.cx * TS + 3, y = MY + G.cy * TS + 5, have = collHave(area), col = COLLECT[area % COLLECT.length][1];
+  if (!have) { const gr = cx.createRadialGradient(x + 5, y + 5, 1, x + 5, y + 5, 12); gr.addColorStop(0, col + 'aa'); gr.addColorStop(1, col + '00'); cx.fillStyle = gr; cx.fillRect(x - 7, y - 7, 24, 24); }
+  toonShape(cx, rrP(x, y + 1, 10, 9, 2), have ? '#6d5e94' : '#9b6fc4', .6, .9);
+  if (!have) { toonShape(cx, rrP(x, y - 1, 10, 4, 2), '#b38ad6', .3, .8); cx.fillStyle = '#ffd23f'; cx.fillRect(x + 4, y + 3, 2, 3); if ((t / 400 | 0) % 2) { cx.fillStyle = '#fff'; cx.fillRect(x + 9, y - 2, 1, 1); cx.fillRect(x - 1, y + 4, 1, 1); } }
+}
 
 // ---------- プロローグと チュートリアル（スキップできる） ----------
 let tutWait = null;
@@ -1773,7 +1969,10 @@ async function moveBy(dx, dy) {
   if (nx === WEST[0] - 1 && ny === WEST[1]) return changeArea(-1);
   const np = npcAt(nx, ny); if (np) { walkQueue = []; held = null; if (await askTalk(np)) await talkNpc(np); else renderMap(true); return false; }
   const ci = chestAt(nx, ny); if (ci >= 0) { await openChest(ci); return false; }
+  const fk = folkAt(nx, ny); if (fk) { walkQueue = []; held = null; await folkTalk(fk); return false; }
+  if (collAt(nx, ny)) { await openColl(); return false; }
   const t = tileAt(nx, ny);
+  if (t === 6 && !(await gateBump())) return false;
   if (t === 2 || t === 4) { sfx('step'); return false; }
   if (t === 3) rustleAt(nx, ny);
   sfx('step'); await stepTo(nx, ny);
@@ -1826,7 +2025,7 @@ async function fieldFight() {
 // マスをタップしたら そこまで歩く（最短の道）
 function pathTo(tx, ty) {
   const prev = new Map(), k = (x, y) => x + ',' + y, q = [[pos.x, pos.y]]; prev.set(k(pos.x, pos.y), null);
-  while (q.length) { const [x, y] = q.shift(); if (x === tx && y === ty) break; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (prev.has(k(nx, ny))) continue; const t = tileAt(nx, ny); if (t === 2 || t === 4 || t === 5) continue; if (!(nx === tx && ny === ty) && (chestAt(nx, ny) >= 0 || npcAt(nx, ny))) continue; prev.set(k(nx, ny), [x, y]); q.push([nx, ny]); } }
+  while (q.length) { const [x, y] = q.shift(); if (x === tx && y === ty) break; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (prev.has(k(nx, ny))) continue; const t = tileAt(nx, ny); if (t === 2 || t === 4 || t === 5 || (t === 6 && !gateOpen(area))) continue; if (!(nx === tx && ny === ty) && (chestAt(nx, ny) >= 0 || npcAt(nx, ny) || folkAt(nx, ny) || collAt(nx, ny))) continue; prev.set(k(nx, ny), [x, y]); q.push([nx, ny]); } }
   if (!prev.has(k(tx, ty))) return null;
   const path = []; let c = [tx, ty]; while (c && !(c[0] === pos.x && c[1] === pos.y)) { path.unshift(c); c = prev.get(k(c[0], c[1])); }
   return path;
@@ -1969,6 +2168,10 @@ const MISSIONS = [
   { id: 'kill10', t: 'まものを 10体 たおす', v: () => me.cnt.kill || 0, n: 10, r: { coins: 10 } },
   { id: 'wep', t: 'もぐらの店で ぶきを 買う', v: () => me.st.wep > 0 ? 1 : 0, n: 1, r: { coins: 5 } },
   { id: 'boss3', t: 'ボス・つよい まものを 3体 たおす', v: () => me.cnt.boss || 0, n: 3, r: { yaku: 2 } },
+  { id: 'folk3', t: '旅の人の おねがいを 3回 かなえる', v: () => me.cnt.folk || 0, n: 3, r: { coins: 15 } },
+  { id: 'gate1', t: 'ふしぎな 門を ひらく', v: () => me.cnt.gate || 0, n: 1, r: { coins: 20, yaku: 1 } },
+  { id: 'coll3', t: 'コレクションを 3こ あつめる', v: () => Object.keys(me.coll || {}).length, n: 3, r: { coins: 40, ishi: 2 } },
+  { id: 'folk15', t: '旅の人の おねがいを 15回 かなえる', v: () => me.cnt.folk || 0, n: 15, r: { coins: 60, ishi: 2 } },
   { id: 'field5', t: '草むらの まものを 5体 たおす', v: () => me.cnt.field || 0, n: 5, r: { ishi: 1 } },
   { id: 'review', t: '宿屋で うろ覚えカードを ふりかえる', v: () => me.cnt.review || 0, n: 1, r: { coins: 5 } },
   { id: 'lv5', t: 'レベルを 5に する', v: () => me.st.lv, n: 5, r: { yaku: 3 } },
