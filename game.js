@@ -1286,7 +1286,7 @@ async function talkNpc(id) {
     }
   }
   await say(`<b>${esc(name)}</b>「${line}」`); await sleep(500);
-  const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]);
+  const pool = playPool(a);
   const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[0]), 0);
   if (!ok) { await say(`<b>${esc(name)}</b>「うーん、ちがうみたい。また 話しかけてね。」`); await buttons(['▶ もどる']); return renderMap(); }
   sfx('card'); ST().talk[a + '-' + id] = 1; store();
@@ -1426,7 +1426,7 @@ async function folkTalk(f) {
   const a = area, nm = esc(f.nm);
   msgEl.innerHTML = `<b>${nm}</b>が いる。<span class="tr">${esc(f.hi)}</span>`;
   if ((await buttons(['話しかける', 'やめる'])) !== 0) { sfx('sel'); return renderMap(true); }
-  const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]), w = reviewPick(pool.length ? pool : STAGES[0]);
+  const pool = playPool(a), w = reviewPick(pool.length ? pool : STAGES[0]);
   let ok = false, gift = '';
   const coin = n => { me.coins = (me.coins || 0) + n; return `コイン +${n}`; };
   if (f.ev === 'riddle') {
@@ -1511,7 +1511,7 @@ async function openColl() {
   const a = area; walkQueue = []; held = null;
   if (collHave(a)) { await say(`からっぽの 宝箱だ。（「${esc(collName(a))}」は もう もっている）`); renderMap(true); return; }
   await say('きらきら ひかる 宝箱だ！　ことばの かぎが かかっている。'); await sleep(400);
-  const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]), w = reviewPick(pool.length ? pool : STAGES[0]);
+  const pool = playPool(a), w = reviewPick(pool.length ? pool : STAGES[0]);
   const ok = await quizWord(w, w.s && !w.free ? 3 : 1);
   if (!ok) { await say('かぎが あかない…　また ちょうせんしてね。'); await buttons(['マップにもどる']); return renderMap(); }
   me.coll = me.coll || {}; me.coll[a] = 1; const coins = Math.round(40 + effA(a) * 15); me.coins = (me.coins || 0) + coins; me.items.ishi += 1; sfx('win');
@@ -1599,6 +1599,13 @@ function pickStageWords(pool, n) {
   return uniq.map(w => [rank(w) + Math.random() * .3, w]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
 }
 // 1問だけ えらぶ（草むら・つり・宝箱・村人など）。ステージと 同じ ならび（まちがえた→まだ→時期が来た）で、さっき 出した ことばは さける
+// ミニゲーム・宝箱・村人などの 出題はんい：ひらいた ステージの ことば。少ないとき（はじめたばかり）は この エリア全体 → 先の ステージまで 広げる
+function playPool(a = area, minN = 20) {
+  const ss = stagesIn(a); let p = ss.filter(s => s <= maxOpen()).flatMap(s => STAGES[s]);
+  if (p.length < minN) p = ss.flatMap(s => STAGES[s]);
+  if (p.length < minN) p = STAGES.slice(0, Math.max(maxOpen() + 1, Math.ceil(minN / PER))).flat();
+  return p;
+}
 function reviewPick(pool) {
   const qn = save.qn || 0, rv = save.rv || {};
   const fresh = pool.filter(w => { const r = rv[w.w]; return !r || r.last == null || qn - r.last >= 6; });
@@ -1670,7 +1677,7 @@ async function openChest(i) {
   if (chestOpen(a, i)) { await say('からっぽの 宝箱だ。'); renderMap(true); return; }
   scene = 'map';
   await say(c.hidden ? 'ひみつの 宝箱だ！　ことばの かぎが かかっている。' : '宝箱だ！　ことばの かぎが かかっている。'); await sleep(400);
-  const pool = stagesIn(a).filter(s => s <= maxOpen()).flatMap(s => STAGES[s]);
+  const pool = playPool(a);
   const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[0]), 1);
   if (!ok) { await say('かぎが あかない…　また ちょうせんしてね。'); await buttons(['マップにもどる']); return renderMap(); }
   me.chest = me.chest || {}; me.chest[a + '-' + i] = 1; sfx('win');
@@ -1819,7 +1826,7 @@ const fieldSong = () => { const th = AREAS[area] ? AREAS[area].th : 0; return th
 async function fishing() {
   scene = 'fish'; clearOv(); parts.length = 0; hero.vis = true; hero.dx = -40; hero.dy = 0; foe.vis = false; hud(); bgm('fish');
   const owned = Object.keys(save.cards).filter(w => byW[w]).map(w => byW[w]);
-  const pool = owned.length >= 4 ? owned : STAGES.slice(0, maxOpen() + 1).flat();
+  const pool = owned.length >= 20 ? owned : owned.concat(playPool(area).filter(w => !save.cards[w.w]));
   await say(`つりざおを かりた！　うきが しずんだら、${me.tts ? '聞こえた' : '出てきた'} ことばの 意味を えらぼう。（5回）`); await buttons(['はじめる']);
   let got = 0, coins = 0;
   for (let i = 0; i < 5; i++) {
@@ -1882,7 +1889,7 @@ async function shuuren0() {
 }
 async function cardMatch() {
   const owned = Object.keys(save.cards).filter(w => byW[w]).map(w => byW[w]);
-  let src = owned.length >= 6 ? owned : STAGES.slice(0, maxOpen() + 1).flat(); if (src.length < 6) src = WORDS.slice(0, 12);
+  let src = owned.length >= 12 ? owned : owned.concat(playPool(area).filter(w => !save.cards[w.w])); if (src.length < 6) src = WORDS.slice(0, 12);
   const six = shuffle(pickStageWords(src, 6));
   const tiles = shuffle(six.flatMap((w, i) => [{ i, t: w.w, ko: 1 }, { i, t: w.m }]));
   let turns = 0, open = [], done = new Set();
