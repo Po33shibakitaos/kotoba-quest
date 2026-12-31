@@ -82,6 +82,301 @@ const SPR_NAMES = ['hero', 'mogura', 'tamarin', 'kumaki', 'megane', 'inu', 'kara
 const SPR = {};
 function whiteOf(img) { const c = mk(img.width * HI, img.height * HI), x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return hiWrap(c); }
 const sprReady = Promise.all(SPR_NAMES.map(n => new Promise(r => { const i = new Image(); i.onload = () => { hiWrap(i); SPR[n] = [i, whiteOf(i)]; r(); }; i.onerror = () => r(); i.src = 'sprites/' + n + '.png'; })));
+// アイアイの てした ボス 4体（Claudeが コードで かく絵、72×72。見本は mock/boss-art.js）
+const BOSS_ART = (function () {
+  const OUT = '#34302f';
+  const P = f => x => { x.beginPath(); f(x); };
+  const E = (cx, cy, rx, ry, r = 0) => P(x => x.ellipse(cx, cy, rx, ry, r, 0, 7));
+  function S(x, path, fill, lw = 1.1) { path(x); x.fillStyle = fill; x.fill(); if (lw) { x.lineWidth = lw; x.strokeStyle = OUT; x.lineJoin = 'round'; x.lineCap = 'round'; x.stroke(); } }
+  function F(x, path, fill) { path(x); x.fillStyle = fill; x.fill(); }
+  function L(x, col, w, ...p) { x.strokeStyle = col; x.lineWidth = w; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); x.stroke(); }
+  // かたちの 中だけに かげ・光を ぬる
+  function shadeIn(x, path, fn) { x.save(); path(x); x.clip(); fn(); x.restore(); }
+  function shade(hex, d) { const n = parseInt(hex.slice(1), 16); const f = v => Math.max(0, Math.min(255, v + d)); return '#' + ((f(n >> 16) << 16) | (f(n >> 8 & 255) << 8) | f(n & 255)).toString(16).padStart(6, '0'); }
+  // ふちの 光（形の 左上の 内がわに 細い 光）
+  function rim(x, path, col = '#ffffff88', w = .8, d = 1) { x.save(); path(x); x.clip(); x.translate(d, d); path(x); x.strokeStyle = col; x.lineWidth = w; x.stroke(); x.restore(); }
+  // 形の中に こまかい 点（もようの 書きこみ）
+  function speckle(x, path, n, col, seed, x0, y0, w, h, r = .35) { let t = seed; const R = () => (t = (t * 9301 + 49297) % 233280) / 233280; x.save(); path(x); x.clip(); for (let i = 0; i < n; i++) F(x, P(c => c.arc(x0 + R() * w, y0 + R() * h, r * (.6 + R() * .8), 0, 7)), col); x.restore(); }
+  // アイアイの しるし（赤い 三つまた）
+  function mark(x, cx, cy, s = 1) {
+    x.save(); x.translate(cx, cy); x.scale(s, s);
+    S(x, P(c => c.arc(0, 0, 3.4, 0, 7)), '#2f2b2c', .7);
+    L(x, '#e0414b', .8, 0, 2.2, 0, -1.8); L(x, '#e0414b', .7, -1.6, -1.8, -1.6, -.4, 1.6, -.4, 1.6, -1.8);
+    x.restore();
+  }
+  // ねむそうな 半目（アイアイと おそろい）
+  function lidEye(x, cx, cy, r, iris, lid, look = -.6) {
+    S(x, P(c => c.arc(cx, cy, r, 0, 7)), iris, .9);
+    F(x, P(c => c.ellipse(cx + look, cy + .3, r * .28, r * .62, 0, 0, 7)), '#2b2422');
+    F(x, P(c => c.arc(cx - r * .45, cy - r * .1, r * .22, 0, 7)), '#ffffffcc');
+    S(x, P(c => { c.moveTo(cx - r - .3, cy - .2); c.arc(cx, cy - .2, r + .3, Math.PI, 0); c.closePath(); }), lid, .9);
+  }
+
+  // ---------- 1. ドラゴン ----------
+  function dragon(x) {
+    const G = '#5cb86e', GD = '#3f9456', B = '#f6e3a6', WM = '#e9606a';
+    // しっぽ（右うしろ）＋ ほのおの 先
+    S(x, P(c => { c.moveTo(48, 62); c.quadraticCurveTo(66, 66, 66, 50); c.quadraticCurveTo(66, 44, 62, 42); c.quadraticCurveTo(62, 50, 58, 54); c.quadraticCurveTo(54, 57, 47, 54); c.closePath(); }), G);
+    S(x, P(c => { c.moveTo(62, 43); c.quadraticCurveTo(58, 36, 63, 30); c.quadraticCurveTo(63, 35, 66, 36); c.quadraticCurveTo(69, 39, 66, 44); c.closePath(); }), '#ffb02e', .9);
+    F(x, P(c => { c.moveTo(63, 42); c.quadraticCurveTo(61, 38, 63.6, 34.6); c.quadraticCurveTo(65, 39, 65.4, 42); c.closePath(); }), '#ffe36b');
+    // しっぽの とげ・うろこ・ひのこ
+    for (const [a, b, r] of [[56, 63.4, 1.9], [61.4, 61, 1.2], [64.6, 56, .6]]) S(x, P(c => { c.save(); c.translate(a, b); c.rotate(r); c.moveTo(-1.6, 0); c.lineTo(0, -2.8); c.lineTo(1.6, 0); c.closePath(); c.restore(); }), WM, .7);
+    for (const [a, b] of [[54, 59.4], [59, 58.6], [62.6, 54.4]]) L(x, GD, .5, a - 1.2, b, a, b + 1, a + 1.2, b);
+    for (const [a, b, r] of [[60, 28, .7], [67.6, 32, .5], [58.4, 33.4, .4]]) { F(x, P(c => c.arc(a, b, r + .5, 0, 7)), '#ff8a2e66'); F(x, P(c => c.arc(a, b, r, 0, 7)), '#ffe36b'); }
+    // つばさ（うしろ 左右）
+    for (const sd of [-1, 1]) {
+      const w = P(c => { c.moveTo(36 + sd * 8, 40); c.lineTo(36 + sd * 26, 22); c.quadraticCurveTo(36 + sd * 30, 30, 36 + sd * 29, 42); c.quadraticCurveTo(36 + sd * 25, 40, 36 + sd * 23, 45); c.quadraticCurveTo(36 + sd * 19, 42, 36 + sd * 16, 47); c.closePath(); });
+      S(x, w, WM);
+      shadeIn(x, w, () => {
+        F(x, E(36 + sd * 18, 38, 9, 6, sd * -.7), '#f58a90');
+        L(x, '#c9454f', .8, 36 + sd * 26, 22, 36 + sd * 23, 45); L(x, '#c9454f', .8, 36 + sd * 26, 22, 36 + sd * 16, 47); L(x, '#c9454f', .6, 36 + sd * 26, 22, 36 + sd * 28.6, 41);
+        for (const [a, b] of [[22, 33], [25, 38], [19, 40]]) F(x, P(c => c.arc(36 + sd * a, b, .7, 0, 7)), '#ffc2c5');
+      });
+      L(x, OUT, 1.3, 36 + sd * 8, 40, 36 + sd * 26, 22); L(x, GD, .7, 36 + sd * 8, 40, 36 + sd * 26, 22);
+      S(x, P(c => c.arc(36 + sd * 26, 22, 1.4, 0, 7)), B, .7);
+      // つばさの ふちの つめ
+      for (const [a, b] of [[29, 42], [23, 45], [16, 47]]) S(x, P(c => { c.moveTo(36 + sd * a - .7, b - .4); c.lineTo(36 + sd * (a + .6), b + 1.4); c.lineTo(36 + sd * a + .7, b - .2); }), B, .4);
+    }
+    // あし
+    for (const o of [27, 45]) { S(x, E(o, 66.5, 6.4, 4), G); for (const k of [-3, 0, 3]) S(x, P(c => { c.moveTo(o + k - 1, 69.2); c.lineTo(o + k, 71); c.lineTo(o + k + 1, 69.2); }), '#fff7e0', .5); }
+    // からだ
+    const body = E(36, 52, 16.5, 16);
+    S(x, body, G);
+    shadeIn(x, body, () => {
+      F(x, E(42, 58, 15, 14), GD + '55');
+      // わきの うろこ
+      for (let r = 0; r < 4; r++) for (const sd of [-1, 1]) for (let k = 0; k < 2; k++) { const a = 36 + sd * (12 + k * 3.4), b = 44 + r * 5 + k * 2.4; L(x, GD, .55, a - 1.4, b, a, b + 1.3, a + 1.4, b); }
+      F(x, E(36, 55, 9.4, 12), B); F(x, E(33.6, 51, 4, 6), '#fff4c8');
+      for (let i = 0; i < 4; i++) L(x, '#d9c07e', .6, 28, 47 + i * 5, 44, 47 + i * 5);
+      F(x, E(29, 44, 4, 2.4), '#ffffff40');
+    });
+    speckle(x, P(c => { c.ellipse(36, 52, 16.5, 16, 0, 0, 7); c.moveTo(45.4, 55); c.ellipse(36, 55, 9.4, 12, 0, 0, 7, true); }), 26, '#4aa25c', 11, 19, 36, 34, 32, .45);
+    rim(x, body, '#a8e6b0', .8);
+    for (let i = 0; i < 4; i++) L(x, '#fffbe6', .5, 31, 45.6 + i * 5, 35, 45.2 + i * 5);
+    S(x, body, 'transparent');
+    // うで（つめつき）
+    for (const sd of [-1, 1]) { S(x, E(36 + sd * 15, 52, 4, 6, sd * .5), G); for (const k of [-1.6, 0, 1.6]) S(x, P(c => { c.moveTo(36 + sd * 15.6 + k - .7, 57); c.lineTo(36 + sd * 15.6 + k, 58.8); c.lineTo(36 + sd * 15.6 + k + .7, 57); }), '#fff7e0', .45); L(x, GD, .5, 36 + sd * 13.6, 49, 36 + sd * 15, 51); }
+    // せなかの とげ（あたまの 後ろ）
+    for (const [a, b] of [[30, 13], [36, 11], [42, 13]]) S(x, P(c => { c.moveTo(a - 3, b + 4); c.lineTo(a, b - 2); c.lineTo(a + 3, b + 4); c.closePath(); }), WM, .9);
+    // つの
+    for (const sd of [-1, 1]) { S(x, P(c => { c.moveTo(36 + sd * 7, 18); c.quadraticCurveTo(36 + sd * 13, 14, 36 + sd * 14, 6); c.quadraticCurveTo(36 + sd * 15, 15, 36 + sd * 11, 21); c.closePath(); }), B, .9); for (const [a, b] of [[9.4, 16.4], [11.6, 13], [13.2, 9.6]]) L(x, '#d9c07e', .5, 36 + sd * (a - .8), b + .6, 36 + sd * (a + 1.4), b - .4); }
+    // あたま
+    const head = P(c => { c.moveTo(22, 28); c.quadraticCurveTo(22, 14, 36, 14); c.quadraticCurveTo(50, 14, 50, 28); c.quadraticCurveTo(50, 40, 36, 40); c.quadraticCurveTo(22, 40, 22, 28); c.closePath(); });
+    S(x, head, G);
+    shadeIn(x, head, () => {
+      F(x, E(44, 34, 12, 10), GD + '50'); F(x, E(29, 19, 5, 2.6), '#ffffff45'); F(x, E(36, 34.5, 10.5, 6.4), '#8fd69a'); F(x, E(33, 32.6, 4, 1.6), '#b6e8bd');
+      // あたまの うろこ
+      for (const [a, b] of [[33, 17.6], [39, 17.6], [36, 19.6], [30, 20.4], [42, 20.4]]) L(x, GD, .55, a - 1.3, b, a, b + 1.2, a + 1.3, b);
+    });
+    speckle(x, head, 14, '#4aa25c', 7, 23, 15, 26, 14, .45); rim(x, head, '#a8e6b0', .8);
+    for (const o of [25.6, 46.4]) { F(x, E(o, 31, 2.2, 1.2), '#ff8f9a77'); for (const d of [-.6, .6]) L(x, '#ff6f80', .3, o + d, 30.4, o + d - .3, 31.4); }
+    S(x, head, 'transparent');
+    // 上の 歯の ならび・はなの 穴の 光
+    for (let i = 0; i < 5; i++) S(x, P(c => { const a = 31.4 + i * 2.3; c.moveTo(a - .6, 37.6 + (i % 2) * .3); c.lineTo(a, 38.8); c.lineTo(a + .6, 37.6 + (i % 2) * .3); }), '#fff', .35);
+    // はな
+    F(x, E(32.6, 33, .9, 1.3), '#2b5a38'); F(x, E(39.4, 33, .9, 1.3), '#2b5a38');
+    // 口（ニヤリ）＋ きば
+    L(x, OUT, .9, 30, 37, 33, 38.2, 36, 37.6, 39, 38.2, 42, 37);
+    S(x, P(c => { c.moveTo(33.4, 37.9); c.lineTo(34.2, 40); c.lineTo(35, 37.8); }), '#fff', .5);
+    // 目
+    lidEye(x, 30, 26, 3.6, '#ffd84a', G); lidEye(x, 42, 26, 3.6, '#ffd84a', G);
+    // まゆの でっぱり（ふきげん）
+    L(x, GD, 1, 26.4, 21.6, 32.6, 23.2); L(x, GD, 1, 45.6, 21.6, 39.4, 23.2);
+    // けむり
+    for (const [a, b, r] of [[22, 31, 1.8], [19.4, 28.6, 1.3], [17.4, 26, .9], [24.6, 32.6, 1.1]]) { S(x, P(c => c.arc(a, b, r, 0, 7)), '#eeeeee', .6); F(x, P(c => c.arc(a - r * .35, b - r * .35, r * .35, 0, 7)), '#ffffff'); }
+    // つのに 金の わ
+    for (const sd of [-1, 1]) { S(x, P(c => { c.save(); c.translate(36 + sd * 11.6, 16.4); c.rotate(sd * .9); c.roundRect(-2, -.8, 4, 1.6, .6); c.restore(); }), '#ffcf3a', .5); F(x, P(c => c.arc(36 + sd * 11, 16, .35, 0, 7)), '#fff6c4'); }
+    // アイアイの 赤い スカーフ
+    S(x, P(c => { c.moveTo(25, 39); c.quadraticCurveTo(36, 45, 47, 39); c.lineTo(47.5, 42.5); c.quadraticCurveTo(36, 49, 24.5, 42.5); c.closePath(); }), '#d9404a', .9);
+    S(x, P(c => { c.moveTo(42, 44); c.lineTo(46, 51); c.lineTo(41, 50); c.closePath(); }), '#d9404a', .8);
+    // スカーフの しま・ふち
+    L(x, '#ff8a8f', .5, 27, 41.2, 36, 45, 45, 41.2); L(x, '#a82e36', .5, 43, 46, 45, 50);
+    // スカーフの はしの ふさ
+    for (let i = 0; i < 4; i++) L(x, '#d9404a', .6, 41.6 + i * 1.3, 50.2 - i * .2, 41.2 + i * 1.4, 52);
+    for (const [a, b] of [[29, 42.6], [33, 44.2], [43, 42.6]]) F(x, P(c => c.arc(a, b, .45, 0, 7)), '#ffd23f');
+    mark(x, 36, 45.6, .8);
+  }
+
+  // ---------- 2. サイクロプス ----------
+  function cyclops(x) {
+    const K = '#f0b48c', KD = '#d38f66', FUR = '#8a5a32';
+    // こんぼう（右手）
+    S(x, P(c => { c.moveTo(56, 58); c.lineTo(60, 59); c.lineTo(66, 22); c.quadraticCurveTo(66, 15, 61, 16); c.quadraticCurveTo(56, 18, 58, 25); c.closePath(); }), '#b27a45');
+    shadeIn(x, P(c => { c.moveTo(56, 58); c.lineTo(60, 59); c.lineTo(66, 22); c.quadraticCurveTo(66, 15, 61, 16); c.quadraticCurveTo(56, 18, 58, 25); c.closePath(); }), () => { L(x, '#8a5a32', .6, 59, 54, 62, 28); L(x, '#8a5a32', .6, 61, 40, 63, 37); L(x, '#8a5a32', .5, 63.4, 30, 64.6, 22); F(x, E(61, 33, 1.3, .9, -.3), '#7a4a26'); F(x, E(61, 33, .5, .35, -.3), '#c9935c'); F(x, E(63.6, 24, 1, .7), '#7a4a26'); L(x, '#d89a5e', .7, 58, 52, 60.4, 30); });
+    // にぎりに まいた ぬの
+    for (let i = 0; i < 3; i++) S(x, P(c => { c.moveTo(56.2 + i * .45, 51 - i * 2.6); c.lineTo(60.6 + i * .4, 51.6 - i * 2.6); c.lineTo(60.9 + i * .4, 49.8 - i * 2.6); c.lineTo(56.5 + i * .45, 49.2 - i * 2.6); c.closePath(); }), '#efe3c8', .5);
+    L(x, '#efe3c8', .7, 57, 51, 55.4, 54.6); L(x, OUT, .3, 57, 51, 55.4, 54.6);
+    for (const [a, b, r] of [[59, 19, -2.4], [65.4, 21, .4], [62, 28, .2], [60, 25.5, -2.8]]) S(x, P(c => { c.save(); c.translate(a, b); c.rotate(r); c.moveTo(-1.2, 0); c.lineTo(0, -2.6); c.lineTo(1.2, 0); c.restore(); }), '#e8e4dc', .6);
+    // あし
+    for (const o of [26, 46]) { S(x, P(c => c.roundRect(o - 4.6, 58, 9.2, 10, 3)), K); S(x, E(o, 68.6, 6, 2.6), KD, .9); for (const k of [-3, -1, 1, 3]) { S(x, E(o + k, 67.4, .9, .7), '#f6c9a8', .4); F(x, E(o + k - .2, 67.1, .4, .25), '#ffffff'); } rim(x, P(c => c.roundRect(o - 4.6, 58, 9.2, 10, 3)), '#ffe0c8', .7); }
+    // ひざの ばんそうこう
+    S(x, P(c => { c.save(); c.translate(46, 62); c.rotate(.5); c.roundRect(-2.6, -1, 5.2, 2, .8); c.restore(); }), '#ffe6b3', .5); F(x, P(c => c.arc(46, 62, .5, 0, 7)), '#e7c58a');
+    // からだ（まるい）
+    const body = E(36, 44, 22, 21);
+    S(x, body, K);
+    shadeIn(x, body, () => {
+      F(x, E(45, 52, 20, 18), KD + '70'); F(x, E(26, 30, 6, 3.4), '#ffffff50'); F(x, E(22, 35, 2.4, 4, .3), '#ffffff2a');
+      for (const [a, b] of [[22, 40], [24, 42.4], [20.6, 43], [50, 40.4], [52, 42.6], [48.6, 43.4]]) F(x, P(c => c.arc(a, b, .45, 0, 7)), '#c97c55');
+      L(x, KD, .6, 47, 30, 51, 33.6); for (const k of [0, 1, 2]) L(x, KD, .45, 47.8 + k * 1.3, 32.6 + k * .9, 49.2 + k * 1.3, 30.8 + k * 1.1);
+      F(x, E(36, 50, 1.1, .7), KD);
+      // おなかの 毛・からだの もよう
+      for (const [a, b] of [[33, 44], [36, 43.4], [39, 44], [34.4, 46], [37.6, 46]]) L(x, '#b5704a', .4, a, b, a + .3, b - 1.2);
+    });
+    speckle(x, body, 30, '#e7a27a', 23, 14, 23, 44, 30, .4); rim(x, body, '#ffe0c8', .9);
+    S(x, body, 'transparent');
+    // 毛皮の こしまき（ギザギザ）
+    const skirt = P(c => { c.moveTo(16, 50); c.quadraticCurveTo(36, 58, 56, 50); c.lineTo(56.4, 56); for (let i = 0; i <= 10; i++) c.lineTo(56 - i * 4, i % 2 ? 63 : 59); c.lineTo(15.6, 56); c.closePath(); });
+    S(x, skirt, FUR);
+    shadeIn(x, skirt, () => { for (const [a, b] of [[22, 56], [30, 58], [40, 57], [48, 55], [35, 61]]) F(x, E(a, b, 1.8, 1.2), '#5e3b1d'); for (let i = 0; i < 14; i++) { const a = 17 + i * 2.8; L(x, '#a97445', .45, a, 55, a + .6, 59.4); } F(x, E(30, 54, 8, 1.4), '#ffffff14'); });
+    // こしまきの つぎあて（ぬいめつき）
+    S(x, P(c => c.roundRect(22, 55.6, 6, 4.6, .8)), '#c08a4a', .5); for (let i = 0; i < 5; i++) L(x, '#f3ecdd', .35, 22.6 + i * 1.2, 55.2, 23 + i * 1.2, 56.2); for (let i = 0; i < 5; i++) L(x, '#f3ecdd', .35, 22.6 + i * 1.2, 59.6, 23 + i * 1.2, 60.6);
+    // ベルトの びょう
+    for (const a of [19, 24, 29, 43, 48, 53]) F(x, P(c => c.arc(a, 51.4 + Math.abs(a - 36) * -.06 + 1.6, .45, 0, 7)), '#ffd23f');
+    S(x, P(c => c.roundRect(45, 57.4, 6, 1.6, .8)), '#f3ecdd', .5); for (const a of [45, 51]) S(x, P(c => c.arc(a, 58.2, 1.1, 0, 7)), '#f3ecdd', .5);
+    // ベルトと アイアイの しるし
+    S(x, P(c => { c.moveTo(16, 49); c.quadraticCurveTo(36, 57, 56, 49); c.lineTo(56, 52); c.quadraticCurveTo(36, 60, 16, 52); c.closePath(); }), '#d9404a', .9);
+    mark(x, 36, 54.6, .85);
+    // うで
+    S(x, E(14.6, 46, 5, 8, .3), K);
+    S(x, P(c => { c.save(); c.translate(14.6, 44); c.rotate(.3); c.roundRect(-5, -1.3, 10, 2.6, 1); c.restore(); }), '#d9404a', .7); for (const k of [-2.4, 0, 2.4]) F(x, P(c => c.arc(14.6 + k * .95, 44 + k * .3, .4, 0, 7)), '#ffd23f');
+    for (const k of [0, 1, 2]) L(x, KD, .45, 13 + k * 1.4, 51.6 + k * .2, 13.4 + k * 1.4, 53.2);
+    S(x, E(57, 50, 5, 6.6, -.4), K); S(x, E(58.6, 55, 4.2, 3.6), K); for (const k of [0, 1.4, 2.8]) L(x, KD, .45, 56.4 + k, 53.6, 56.4 + k, 55.4);
+    // きばの ネックレス
+    L(x, '#7a4a26', .5, 24, 51, 30, 53.2); L(x, '#7a4a26', .5, 48, 51, 42, 53.2);
+    // つの（1本）
+    S(x, P(c => { c.moveTo(32.6, 25); c.quadraticCurveTo(34, 17, 37, 13); c.quadraticCurveTo(38.6, 19, 39.6, 25); c.closePath(); }), '#f3e8d2', .9);
+    L(x, '#cbbfa6', .5, 34.6, 21, 38.4, 21); L(x, '#cbbfa6', .5, 35.4, 17.6, 37.8, 17.6); F(x, E(35.2, 19, .5, 2.4, .3), '#ffffffaa');
+    for (const [a, b, r] of [[29.6, 25.6, -.5], [42.4, 25.6, .5], [27, 27.4, -.9]]) S(x, P(c => { c.save(); c.translate(a, b); c.rotate(r); c.moveTo(-1.2, 1); c.quadraticCurveTo(0, -3.4, 1.2, 1); c.restore(); }), '#5e3b1d', .5);
+    for (const sd of [-1, 1]) { S(x, E(36 + sd * 21.6, 36, 2.6, 3.6), K, .9); F(x, E(36 + sd * 21.8, 36, 1.2, 2), KD); }
+    // 大きな ひとつ目
+    S(x, E(36, 37, 9.4, 8.6), '#ffffff', 1.1);
+    F(x, P(c => c.arc(34.6, 37.6, 5, 0, 7)), '#4a8fd8'); F(x, P(c => c.arc(34.4, 37.8, 2.6, 0, 7)), '#1e2a3a');
+    for (let i = 0; i < 10; i++) { const r = i * .628; L(x, '#7fb6ee', .35, 34.6 + Math.cos(r) * 3, 37.6 + Math.sin(r) * 3, 34.6 + Math.cos(r) * 4.6, 37.6 + Math.sin(r) * 4.6); }
+    F(x, P(c => c.arc(32.6, 35.6, 1.4, 0, 7)), '#fff'); F(x, P(c => c.arc(36.4, 39.6, .6, 0, 7)), '#fff');
+    x.save(); E(36, 37, 9.4, 8.6)(x); x.clip(); F(x, E(36, 46, 11, 4), '#d9e4f055'); x.restore();
+    for (const [a, b, c2, d] of [[27, 33, 25.4, 31.6], [45, 33, 46.6, 31.6], [27.6, 35.6, 25.8, 35]]) L(x, OUT, .6, a, b, c2, d);
+    // まぶたの しわ・目の下
+    L(x, KD, .5, 28, 30.6, 36, 29.4, 44, 30.6); L(x, KD, .45, 31, 46.4, 36, 46.8, 41, 46.4);
+    // こんぼうの ひび
+    L(x, '#7a4a26', .45, 64.6, 26, 63.4, 27.6, 64, 29);
+    // まゆ（ふきげん）
+    S(x, P(c => { c.moveTo(25, 27.6); c.quadraticCurveTo(36, 31.4, 47, 27.6); c.lineTo(46.4, 30); c.quadraticCurveTo(36, 33.4, 25.6, 30); c.closePath(); }), '#5e3b1d', .8);
+    // 口と きば
+    L(x, OUT, 1, 29, 48.6, 36, 47.2, 43, 48.6);
+    for (const o of [31.6, 40.4]) S(x, P(c => { c.moveTo(o - 1.2, 48); c.lineTo(o, 45.4); c.lineTo(o + 1.2, 47.8); }), '#fff', .6);
+    for (const o of [24, 48]) F(x, E(o, 44, 2.2, 1.2), '#ff8f8f66');
+  }
+
+  // ---------- 3. ゴーレム ----------
+  function golem(x) {
+    const ST = '#9aa4b0', SD = '#7a8492', SL = '#c3cad3', MO = '#6dbb5a';
+    const blk = (x0, y0, w, h, r = 2.4) => P(c => c.roundRect(x0, y0, w, h, r));
+    let sd0 = 3;
+    const stone = (p, crack) => { S(x, p, ST); shadeIn(x, p, () => { x.save(); x.translate(2, 2.4); p(x); x.restore(); x.fillStyle = SD; x.fill(); x.save(); x.translate(-.6, -.6); p(x); x.restore(); x.fillStyle = ST; x.fill(); if (crack) crack(); }); speckle(x, p, 40, '#8a93a0', sd0 += 17, 0, 0, 72, 72, .4); speckle(x, p, 16, '#c3cad3', sd0 += 5, 0, 0, 72, 72, .35); rim(x, p, '#dde3ea', .8); S(x, p, 'transparent'); };
+    // 足もとの 小石
+    for (const [a, b, r] of [[14, 69, 1.6], [58, 69.4, 1.3], [61.6, 70, .9], [11, 70, .8]]) S(x, E(a, b, r * 1.3, r), '#8a93a0', .5);
+    // あし
+    stone(blk(20, 58, 12, 12, 2), () => L(x, SD, .6, 24, 60, 26, 64)); stone(blk(40, 58, 12, 12, 2), () => L(x, SD, .6, 47, 61, 45, 66));
+    // からだ
+    stone(blk(16, 30, 40, 31, 4), () => {
+      // 石の つなぎめ
+      L(x, SD, .6, 16, 40, 56, 40); L(x, SD, .6, 16, 51, 56, 51); for (const a of [27, 45]) L(x, SD, .6, a, 30, a, 40); for (const a of [22, 36, 50]) L(x, SD, .6, a, 40, a, 51); for (const a of [29, 43]) L(x, SD, .6, a, 51, a, 61);
+      for (const [a, b] of [[19, 32], [33, 33], [48, 32], [18, 42], [40, 42], [53, 43], [24, 53], [47, 53]]) F(x, E(a, b, 2.2, .7), SL);
+      L(x, SD, .7, 20, 36, 25, 41, 23, 46); L(x, SD, .7, 50, 50, 46, 54); F(x, E(24, 33.6, 5, 1.6), SL);
+      for (const [a, b] of [[30, 56], [52, 36], [20, 47], [38, 34]]) { F(x, P(c => c.arc(a, b, .6, 0, 7)), SD); F(x, P(c => c.arc(a + 3, b + 1.4, .4, 0, 7)), SD); }
+    });
+    // かどの かけ
+    for (const [a, b] of [[55.4, 33], [16.6, 58]]) F(x, P(c => { c.moveTo(a, b - 1.4); c.lineTo(a + (a > 36 ? .8 : -.8), b); c.lineTo(a, b + 1.4); c.closePath(); }), '#5a4058');
+    // むねの 赤い もじ（アイアイの しるし）
+    F(x, P(c => c.arc(36, 45, 6.4, 0, 7)), '#ff5a6a33');
+    // しるしから のびる 光る ひび
+    for (const p of [[31, 43, 27, 41, 25, 37], [41, 47, 45, 49, 48, 48, 50, 51], [34, 49.6, 33, 54, 34.6, 58]]) { L(x, '#ff5a6a55', 1.6, ...p); L(x, '#ffb3ba', .5, ...p); }
+    mark(x, 36, 45, 1.25);
+    // うで（大きい ブロック）
+    stone(blk(5, 32, 12, 16, 3), () => { L(x, SD, .55, 5, 40, 17, 40); F(x, E(9, 34, 2.4, .8), SL); }); stone(blk(4, 47, 13, 13, 3.4), () => { L(x, SD, .6, 8, 52, 12, 55); for (const a of [7.4, 10.6, 13.8]) L(x, SD, .5, a, 56.4, a, 60); F(x, E(8, 49, 2.4, .8), SL); });
+    stone(blk(55, 32, 12, 16, 3), () => { L(x, SD, .55, 55, 40, 67, 40); F(x, E(59, 34, 2.4, .8), SL); }); stone(blk(55, 47, 13, 13, 3.4), () => { L(x, SD, .6, 63, 51, 60, 56); for (const a of [58.4, 61.6, 64.8]) L(x, SD, .5, a, 56.4, a, 60); F(x, E(59, 49, 2.4, .8), SL); });
+    // うでの 光る もじ（ルーン）
+    for (const a of [11, 61]) { for (const p of [[a - 2, 35, a, 37.4, a + 2, 35], [a, 37.4, a, 41], [a - 1.6, 43, a + 1.6, 43]]) { L(x, '#ff5a6a44', 1.3, ...p); L(x, '#ffb3ba', .4, ...p); } }
+    // かたから たれる つた
+    for (const [a, b, n] of [[9, 33, 4], [62, 33, 3], [20, 31, 2]]) { L(x, '#3f8a3e', .6, a, b, a + .8, b + n * 2.6, a - .4, b + n * 4.4); for (let i = 1; i <= n; i++) S(x, E(a + (i % 2 ? 1.6 : -.8), b + i * 4, 1.3, .8, i % 2 ? .6 : -.6), '#6dbb5a', .45); }
+    // あたま
+    stone(blk(25, 12, 22, 19, 4), () => { F(x, E(30, 14.6, 3.6, 1.2), SL); L(x, SD, .6, 43, 12, 41.4, 15.6, 43.6, 17); for (const [a, b] of [[28, 28], [44, 24]]) F(x, P(c => c.arc(a, b, .5, 0, 7)), SD); });
+    // まゆの いわ
+    for (const [a, sd] of [[31, 1], [41, -1]]) S(x, P(c => { c.moveTo(a - 3.8, 17.6 - sd * .6); c.lineTo(a + 3.8, 17.6 + sd * .6); c.lineTo(a + 3.4, 16.4 + sd * .4); c.lineTo(a - 3.4, 16.4 - sd * .6); c.closePath(); }), SD, .5);
+    // 目（光る）
+    for (const o of [31, 41]) { F(x, P(c => c.roundRect(o - 3.2, 18.6, 6.4, 3.6, 1.4)), '#2a3140'); F(x, P(c => c.roundRect(o - 2.4, 19.2, 4.8, 2.4, 1)), '#6ff0ff'); F(x, P(c => c.roundRect(o - 1.8, 19.4, 1.6, 1, .5)), '#ffffff'); }
+    L(x, '#5a6270', .9, 32, 26.4, 34, 25.6, 36, 26.6, 38, 25.6, 40, 26.4);
+    for (const o of [31, 41]) F(x, E(o, 20.4, 5, 3), '#6ff0ff22');
+    // 目の 光の すじ
+    for (const o of [31, 41]) for (const [dx, dy] of [[-4.6, -1], [4.6, -1], [-4.2, 1.6], [4.2, 1.6]]) L(x, '#6ff0ff55', .4, o + dx * .75, 20.4 + dy * .6, o + dx, 20.4 + dy);
+    // こけ・小さな 花
+    for (const [a, b, w] of [[27, 12.4, 7], [8, 32.6, 6], [58, 32.6, 7], [17, 30.6, 6], [48, 30.6, 6]]) S(x, P(c => { c.moveTo(a, b); c.quadraticCurveTo(a + w / 2, b - 3, a + w, b); c.quadraticCurveTo(a + w * .7, b + 1.6, a + w / 2, b + .6); c.quadraticCurveTo(a + w * .3, b + 1.8, a, b); c.closePath(); }), MO, .7);
+    for (const [a, b] of [[24, 31], [33, 12], [53, 31], [11, 32.6]]) for (let i = 0; i < 3; i++) F(x, P(c => c.arc(a + i * 1.2, b - (i % 2) * .7, .45, 0, 7)), '#a7dc6f');
+    // あたまの 上の 小鳥と す
+    S(x, P(c => c.ellipse(41.6, 12, 4, 1.6, 0, 0, 7)), '#b48a52', .6); for (let i = 0; i < 5; i++) L(x, '#8a6534', .35, 38.4 + i * 1.5, 11.4, 39.4 + i * 1.5, 12.8);
+    S(x, P(c => c.ellipse(42, 9.2, 2.4, 2.1, 0, 0, 7)), '#7fc8ff', .6); S(x, P(c => c.arc(43.6, 7.6, 1.5, 0, 7)), '#7fc8ff', .6); F(x, P(c => c.arc(44, 7.2, .35, 0, 7)), OUT); S(x, P(c => { c.moveTo(45, 7.4); c.lineTo(46.4, 7.8); c.lineTo(45, 8.2); c.closePath(); }), '#ffb020', .35); F(x, E(41.2, 9.6, 1.2, .7, -.4), '#5aa8e6'); F(x, E(43, 8.6, .5, .3), '#ff9ab0');
+    // かたの きのこ
+    S(x, P(c => c.roundRect(14.4, 29, 1.6, 2.4, .5)), '#f3ecdd', .45); S(x, P(c => { c.moveTo(12.6, 29.4); c.quadraticCurveTo(15.2, 25.6, 17.8, 29.4); c.closePath(); }), '#e8505b', .6); for (const a of [14.2, 16.2]) F(x, P(c => c.arc(a, 28.2, .4, 0, 7)), '#fff');
+    for (const [a, b] of [[30, 10.6], [62, 31]]) { for (let i = 0; i < 5; i++) F(x, P(c => c.arc(a + Math.cos(i * 1.26) * 1, b + Math.sin(i * 1.26) * 1, .7, 0, 7)), '#ffb3c8'); F(x, P(c => c.arc(a, b, .5, 0, 7)), '#ffd23f'); }
+  }
+
+  // ---------- 4. ゴースト（ことばを たべる おばけ） ----------
+  function ghost(x) {
+    const GW = '#eef0ff', GS = '#c9c6ec';
+    // まわりで にげる もじ
+    // ひとだま
+    for (const [a, b, r] of [[9, 16, 1.6], [65, 46, 1.9], [6, 58, 1.2]]) { F(x, P(c => c.arc(a, b, r * 2, 0, 7)), '#9fd8ff33'); S(x, P(c => { c.moveTo(a - r, b); c.quadraticCurveTo(a - r, b - r * 2.6, a + r * .6, b - r * 3.2); c.quadraticCurveTo(a, b - r * 1.6, a + r, b); c.arc(a, b, r, 0, Math.PI); c.closePath(); }), '#c9f0ff', .5); F(x, P(c => c.arc(a, b + .2, r * .5, 0, 7)), '#ffffff'); }
+    // きらきら
+    for (const [a, b, r] of [[22, 9, 1.4], [59, 10, 1], [4, 30, .9], [67, 60, 1.1], [57, 26, .7]]) { F(x, P(c => { c.moveTo(a, b - r * 2); c.lineTo(a + r * .5, b - r * .5); c.lineTo(a + r * 2, b); c.lineTo(a + r * .5, b + r * .5); c.lineTo(a, b + r * 2); c.lineTo(a - r * .5, b + r * .5); c.lineTo(a - r * 2, b); c.lineTo(a - r * .5, b - r * .5); c.closePath(); }), '#fff6c4'); }
+    x.font = 'bold 6px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    // もじが にげる 線
+    for (const [a, b] of [[17, 26], [12, 41], [19, 52], [58, 20]]) L(x, '#fff1a888', .5, a, b, a + (a > 36 ? -3 : 3), b + .4);
+    for (const [t, a, b, r] of [['あ', 13, 24, -.3], ['A', 8, 40, .2], ['가', 15, 52, -.15], ['ん', 62, 18, .3]]) { x.save(); x.translate(a, b); x.rotate(r); x.lineWidth = 1.6; x.strokeStyle = OUT; x.strokeText(t, 0, 0); x.fillStyle = '#fff1a8'; x.fillText(t, 0, 0); x.restore(); }
+    // からだ（ふわふわ、すそが なみ）
+    const body = P(c => { c.moveTo(18, 40); c.quadraticCurveTo(17, 12, 38, 12); c.quadraticCurveTo(58, 12, 57, 40); c.quadraticCurveTo(58, 52, 62, 58); c.quadraticCurveTo(57, 61, 53, 57); c.quadraticCurveTo(50, 63, 45, 58); c.quadraticCurveTo(41, 64, 36, 58); c.quadraticCurveTo(31, 63, 27, 57); c.quadraticCurveTo(22, 61, 19, 55); c.quadraticCurveTo(18, 49, 18, 40); c.closePath(); });
+    S(x, body, GW);
+    shadeIn(x, body, () => {
+      F(x, E(50, 48, 14, 20), GS + 'aa'); F(x, E(27, 21, 5, 3), '#ffffff'); F(x, E(22.4, 30, 1.6, 4), '#ffffffcc');
+      // すその もやもや・中の 光
+      for (const [a, b, r] of [[26, 55, 3], [36, 56, 3.4], [46, 55, 3], [54, 53, 2.6]]) F(x, P(c => c.arc(a, b, r, 0, 7)), '#dcd9f6');
+      for (const [a, b] of [[30, 50], [42, 52], [24, 46], [50, 44]]) F(x, P(c => c.arc(a, b, .6, 0, 7)), '#ffffff');
+      for (const [a, b] of [[34, 53], [47, 49]]) L(x, GS, .5, a - 2, b, a, b - 1, a + 2, b);
+    });
+    rim(x, body, '#ffffff', 1);
+    // 体の 中の うずまき
+    x.save(); body(x); x.clip(); x.strokeStyle = '#d6d3f4'; x.lineWidth = .5; x.beginPath(); for (let i = 0; i < 40; i++) { const a = i * .35, r = 1 + i * .12; const px = 50 + Math.cos(a) * r, py = 46 + Math.sin(a) * r * .8; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.stroke(); x.restore();
+    S(x, body, 'transparent');
+    // うで
+    S(x, P(c => { c.moveTo(19, 38); c.quadraticCurveTo(11, 36, 10, 30); c.quadraticCurveTo(15, 30, 20, 33); c.closePath(); }), GW, 1);
+    S(x, P(c => { c.moveTo(56, 37); c.quadraticCurveTo(63, 34, 63, 27); c.quadraticCurveTo(58, 28, 56, 31); c.closePath(); }), GW, 1);
+    // 右手に ちょうちん（むらさきの 火）
+    L(x, '#6b5b8a', .5, 62.4, 27.4, 63.4, 31); S(x, P(c => c.roundRect(61.4, 31, 4.2, 1, .4)), '#4a3d6e', .45);
+    const lan = P(c => c.ellipse(63.5, 35.4, 3, 3.8, 0, 0, 7)); S(x, lan, '#ffcf6b', .6); shadeIn(x, lan, () => { F(x, P(c => c.arc(63.5, 36, 2, 0, 7)), '#c98bff'); F(x, P(c => c.arc(63.5, 36.4, 1, 0, 7)), '#f3e0ff'); for (const d of [-1.6, 0, 1.6]) L(x, '#e0a040', .35, 63.5 + d, 31.8, 63.5 + d * 1.1, 39); });
+    F(x, P(c => c.arc(63.5, 35.4, 6, 0, 7)), '#c98bff22'); S(x, P(c => c.roundRect(61.6, 39, 3.8, 1, .4)), '#4a3d6e', .45);
+    // アイアイの 赤い リボン
+    S(x, P(c => { c.moveTo(44, 15); c.lineTo(52, 9); c.lineTo(53, 17); c.closePath(); }), '#d9404a', .9);
+    S(x, P(c => { c.moveTo(44, 15); c.lineTo(38, 8); c.lineTo(36.6, 15.4); c.closePath(); }), '#d9404a', .9);
+    S(x, P(c => c.arc(44, 14.6, 2, 0, 7)), '#b5303a', .8);
+    for (const [a, b] of [[49, 12.6], [50.6, 14.8], [40.6, 11.6], [39.4, 13.6]]) F(x, P(c => c.arc(a, b, .5, 0, 7)), '#ffffffcc');
+    L(x, '#a82e36', .4, 46, 14.4, 51.6, 11); L(x, '#a82e36', .4, 42, 14.4, 38.6, 10);
+    for (const [a, b, c2, d] of [[44, 16, 42.4, 20], [44, 16, 46, 19.6]]) { L(x, OUT, 1.2, a, b, c2, d); L(x, '#d9404a', .7, a, b, c2, d); }
+    // 目
+    for (const o of [30, 44]) { S(x, E(o, 29, 3.6, 4.6), '#2b2440', .8); x.save(); E(o, 29, 3.6, 4.6)(x); x.clip(); F(x, E(o, 32.6, 3.4, 2.2), '#5a4a9a'); x.restore(); F(x, P(c => c.arc(o - 1.2, 27.4, 1.3, 0, 7)), '#fff'); F(x, P(c => c.arc(o + .9, 30.8, .6, 0, 7)), '#fff'); for (const [dx, dy] of [[1.4, -2], [1.9, -1.2]]) F(x, P(c => c.arc(o + dx, 29 + dy, .25, 0, 7)), '#ffffffcc'); }
+    for (const o of [25, 49]) { F(x, E(o, 35, 2.6, 1.4), '#ff9ab066'); for (const d of [-.7, .7]) L(x, '#ff7f9a', .3, o + d, 34.4, o + d - .3, 35.4); }
+    // いたずらな まゆ
+    L(x, '#2b2440', .7, 26.4, 23, 32.4, 23.8); L(x, '#2b2440', .7, 47.6, 23, 41.6, 23.8);
+    // 大きな 口（もじを たべている）
+    S(x, P(c => { c.moveTo(31, 37); c.quadraticCurveTo(37, 36, 43, 37); c.quadraticCurveTo(43, 46, 37, 46); c.quadraticCurveTo(31, 46, 31, 37); c.closePath(); }), '#5a2a4a', .9);
+    F(x, E(37, 43.6, 3.6, 2), '#ff7f9a'); L(x, '#e05a7a', .4, 37, 42.4, 37, 44.6);
+    for (const o of [33.4, 40.6]) S(x, P(c => { c.moveTo(o - 1, 37.2); c.lineTo(o, 39.2); c.lineTo(o + 1, 37.2); }), '#fff', .4);
+    // たべかすの もじの かけら
+    for (const [a, b, r] of [[45.4, 40.6, .3], [46.6, 43.4, -.4], [29, 42.6, .6]]) { x.save(); x.translate(a, b); x.rotate(r); S(x, P(c => c.rect(-.7, -.5, 1.4, 1)), '#fff1a8', .35); x.restore(); }
+    x.save(); x.translate(36, 39.2); x.rotate(.2); x.font = 'bold 5px sans-serif'; x.lineWidth = 1.4; x.strokeStyle = OUT; x.strokeText('の', 0, 0); x.fillStyle = '#fff1a8'; x.fillText('の', 0, 0); x.restore();
+  }
+
+  return { dragon, cyclops, golem, ghost };
+})();
+for (const k of Object.keys(BOSS_ART)) { const [c, x] = mkHi(72, 72); BOSS_ART[k](x); SPR['b_' + k] = [c, whiteOf(c)]; }
 const HEART = ['.rr.rr.', 'rwrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'];
 const STAR = ['...y...', '...y...', 'yyyyyyy', '.yyyyy.', '..yyy..', '.yy.yy.', 'yy...yy'];
 const toURL = c => c.toDataURL();
@@ -108,6 +403,16 @@ const PERAREA = 6;
 // 単語が 多い級は エリアが ふえる（6つの テーマを くりかえす）。強さは ゆるやかに 上がる
 for (let i = AREAS.length; i < Math.ceil(STAGES.length / PERAREA); i++) { const B = AREAS[i % 6]; AREAS.push({ ...B, name: `${B.name} ${Math.floor(i / 6) + 1}`, th: i % 6 }); }
 AREAS.forEach((A, i) => { if (A.th == null) A.th = i; });
+// まおうの城の ボス：5・10・15…周目は アイアイ本人、ほかの周は てした4体が じゅんばんに
+const MINIONS = [['b_dragon', 'ほのおドラゴン'], ['b_cyclops', 'サイクロプス'], ['b_golem', 'いわの ゴーレム'], ['b_ghost', 'もじくい ゴースト']];
+AREAS.forEach((A, i) => { if (A.th !== 5) return; const lp = Math.floor(i / 6) + 1; if (lp % 5 === 0) { A.boss = 'aiai'; A.bossName = 'まおうアイアイ'; } else [A.boss, A.bossName] = MINIONS[lp % 5 - 1]; });
+const BOSS_LINES = {
+  b_dragon: ['アイアイさまの 城には 一歩も 入れさせんぞ！　ことばごと もやしてやる！', 'ぐおお…　アイアイさまに しかられる…'],
+  b_cyclops: ['おれの 目は ごまかせないぞ。まちがえた ことばは こんぼうで ぺしゃんこだ！', 'まいった…　おまえの ことば、よく 見えたよ…'],
+  b_golem: ['ゴゴゴ…　シンニュウシャ ハッケン。コトバヲ ハイジョ スル。', 'ゴゴ…　キノウ テイシ…　ハナ ダケハ マモッテ…'],
+  b_ghost: ['うふふ、おいしそうな ことば！　ぜーんぶ たべちゃうよ！', 'おなか いっぱい…　ことば、かえすね…'],
+  aiai: ['てしたたちを たおして きたか…　こんどは わたしが あいてだ！', 'ふふ…　つよく なったな。また まなびに 来るがいい。']
+};
 const effA = a => a <= 5 ? a : 5 + Math.log2(a - 4) * 1.5;
 const areaOf = s => Math.min(AREAS.length - 1, Math.floor(s / PERAREA));
 const stagesIn = a => { const r = []; for (let s = 0; s < STAGES.length; s++) if (areaOf(s) === a) r.push(s); return r; };
@@ -892,7 +1197,7 @@ function hud() {
   $('hearts').setAttribute('aria-label', `レベル${me.st ? me.st.lv : 1} HP ${hearts}/${MAXH} MP ${mp}/${MAXM}`);
   $('bTime').textContent = '時間 ' + (timerOn() ? 'ON' : 'OFF');
   $('cardCount').textContent = `カード ${Object.keys(save.cards).length}/${WORDS.length}`;
-  $('coins').textContent = `コイン ${me.coins || 0}`;
+  $('coins').textContent = `コイン ${me.coins || 0}`; yakuRefresh();
   const busy = scene === 'battle' || scene === 'dungeon' || D.yataiOnly; $('bMap').disabled = busy; $('bTitle').disabled = !!D.yataiOnly || scene === 'title'; $('bTitle').hidden = !!D.yataiOnly && scene === 'title'; $('cardCount').hidden = !!D.yataiOnly; $('bZukan').disabled = busy;
   $('bSnd').textContent = '音 ' + (me.muted ? 'OFF' : 'ON');
   $('bTts').textContent = '読み上げ ' + (me.tts ? 'ON' : 'OFF');
@@ -977,6 +1282,27 @@ const defOf = () => 1 + Math.floor((me.st.lv - 1) / 2) + ARMORS[me.st.arm].def;
 const rnd = (a, b) => a + Math.random() * (b - a);
 function hurt(d) { hearts = Math.max(0, hearts - d); popNum(hero.x + hero.dx, GY - 40, d, '#ff6b6b'); hud(); store(); }
 function heal(d, m) { hearts = Math.min(MAXH, hearts + d); if (m) mp = Math.min(MAXM, mp + m); if (d) popNum(hero.x, GY - 40, d, '#7dff9b'); hud(); store(); }
+// どうぐを 自分で つかう：やくそう（戦い・マップ・村）、ひかりの石（問題の とちゅう）。つかっても 敵の 番には ならない
+const YAKU_HP = 30, inFight = () => (scene === 'battle' || scene === 'dungeon') && !dojoOn;
+const yakuOff = () => !(me.items && me.items.yaku > 0) || hearts >= MAXH || hearts <= 0;
+const yakuText = () => `やくそう ×${(me.items && me.items.yaku) || 0}${hearts >= MAXH ? '（HPは まんたん）' : `（HP+${YAKU_HP}）`}`;
+const yakuBtn = cls => `<button type="button" class="useYaku${cls ? ' ' + cls : ''}"${yakuOff() ? ' disabled' : ''}>${yakuText()}</button>`;
+function yakuRefresh() { acts.querySelectorAll('.useYaku').forEach(b => { b.disabled = yakuOff(); b.textContent = yakuText(); }); }
+function useYaku() {
+  if (yakuOff()) return;
+  const d = Math.min(YAKU_HP, MAXH - hearts), field = scene === 'map' || scene === 'town'; me.items.yaku--; hearts += d; sfx('card');
+  const x = field ? pos.x * TS + 8 : hero.x, y = field ? MY + pos.y * TS : GY - 16;
+  burst(x, y, ['#7dff9b', '#ffffff', '#b8ffcb'], 14); popNum(x, y - (field ? 10 : 24), d, '#7dff9b');
+  me.st.hp = hearts; store(); hud(); toast(`やくそうで HPが ${d} かいふく！　のこり ${me.items.yaku}こ`);
+}
+acts.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.useYaku'); if (b && !b.disabled) useYaku(); });
+// 問題の どうぐボタン。glow = 正解の ボタンを 光らせる
+function itemTools(box, glow) {
+  if (!inFight()) return;
+  box.insertAdjacentHTML('beforeend', yakuBtn('mini') + `<button type="button" class="mini useIshi"${me.items.ishi > 0 ? '' : ' disabled'}>ひかりの石 ×${me.items.ishi || 0}（こたえが 光る）</button>`);
+  const b = box.querySelector('.useIshi');
+  b.onclick = () => { if (b.disabled || !(me.items.ishi > 0)) return; me.items.ishi--; b.disabled = true; b.textContent = `ひかりの石 ×${me.items.ishi}（つかった）`; sfx('card'); store(); glow(); };
+}
 function comboFx(n) { parts.push({ num: n + 'れんぞく!', x: hero.x + 10, y: GY - 46, vy: -.5, life: 70, c: '#ff8a3d' }); }
 function popNum(x, y, v, col) { parts.push({ num: String(v), x, y, vy: -1.2, life: 46, c: col }); }
 async function gainExp(n) {
@@ -1041,6 +1367,7 @@ async function quizWord(word, kind) {
   // ヒント（MP2：まちがいを 2つ けす）・にげる
   const tools = document.createElement('div'); tools.className = 'row qtools';
   tools.innerHTML = `<button type="button" class="mini" id="qHint"${mp >= 2 && !fx.forget ? '' : ' disabled'}>${fx.forget ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2つ けす'}</button>` + (quizFlee ? `<button type="button" class="mini" id="qFlee">${quizFlee === 'stage' ? 'ステージから にげる' : 'にげる'}</button>` : '');
+  itemTools(tools, () => { const b = acts.querySelectorAll('.choices button')[opts.findIndex(o => o[0] === word.w)]; if (b) { b.classList.add('glowb'); b.focus({ preventScroll: true }); } });
   acts.append(tools);
   const btns = [...acts.querySelectorAll('.choices button')];
   $('qHint').onclick = () => { if (mp < 2 || fx.forget) return; mp -= 2; hud(); sfx('card'); shuffle(btns.filter(b => b.dataset.k != null && opts[+b.dataset.k][0] !== word.w && !b.disabled)).slice(0, 2).forEach(b => { b.disabled = true; b.classList.add('gone'); }); $('qHint').disabled = true; };
@@ -1211,6 +1538,8 @@ function spellHTML(q, filled) {
 async function bossFight(words) {
   clearOv(); await say('…地面が ゆれている。');
   await bossIntro(ura ? 'かげのアイアイ' : AREAS[area].bossName);
+  const bl = !ura && BOSS_LINES[foe.id], storyLast = area === 5 && !ST().end[5];
+  if (bl) { await say(`<b>${esc(AREAS[area].bossName)}</b>「${bl[0]}」`); await sleep(1100); }
   const old = Object.keys(save.cards).filter(w => !words.some(x => x.w === w) && byW[w]).map(w => byW[w]);
   const qs = shuffle(words.slice()); let review = null;
   if (old.length) { review = pick(old); qs.push(review); }
@@ -1245,6 +1574,7 @@ async function bossFight(words) {
         // ヒント（MP2：まちがいを 2まい けして 訳を 見せる）・にげる
         const tools = document.createElement('div'); tools.className = 'row qtools';
         tools.innerHTML = `<button type="button" class="mini" id="bHint"${mp >= 2 && !forgot ? '' : ' disabled'}>${forgot ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2まい けす・訳'}</button><button type="button" class="mini" id="bFlee">ステージから にげる</button>`;
+        itemTools(tools, () => { const b = acts.querySelectorAll('.card')[H.findIndex(right)]; if (b) { b.classList.add('glow'); b.focus({ preventScroll: true }); } });
         acts.append(tools);
         const btns = [...acts.querySelectorAll('.card')];
         $('bHint').onclick = () => { if (mp < 2 || forgot) return; mp -= 2; hud(); sfx('card'); shuffle(btns.slice(0, H.length).filter((b, i) => !right(H[i]) && !b.disabled)).slice(0, 2).forEach(b => { b.disabled = true; b.classList.add('gone'); }); if (q.t) acts.querySelector('.spell').insertAdjacentHTML('beforeend', `<span class="tr">ヒント：${esc(q.t)}</span>`); $('bHint').disabled = true; };
@@ -1272,6 +1602,7 @@ async function bossFight(words) {
     }
     if (E.hp <= 0) break;
   }
+  if (bl && !storyLast) { await say(`<b>${esc(AREAS[area].bossName)}</b>「${bl[1]}」`); await sleep(1100); }
   await foeOut(true);
   me.coins = (me.coins || 0) + E.gold; store(); hud();
   me.cnt.kill = (me.cnt.kill || 0) + 1;
@@ -1451,9 +1782,9 @@ const CH = [
     npc: { ebi: ['えび', 'こわいよう…。この ことばを 言えたら 出ていく。', 'ぴょん！　ありがとう。'], kani: ['かに', 'チョキ…。これ、なんて 意味だ？', 'チョキチョキ！　出られた！'], kaika: ['かいかむり', 'わたしの 貝は かたいわよ。この ことばで あけて ごらん。', 'あら、ひらいた。サメが 船を もっているわ。'] },
     end: [['same', 'サメ', 'まけたよ。おれの 船に のりな。城まで つれてってやる。'], [null, '', 'ことばの石の かけら（5つめ）を 取りもどした！'], ['megane', 'メガネザル', 'いよいよ まおうの城だ。']] },
   { goal: '城の 門の 忍者に 話しかける',
-    intro: [[null, '', 'まおうの城。くらい 空に いなずまが はしる。'], ['megane', 'メガネザル', 'さいごの かけらは まおうアイアイが もっている。'], ['tori', 'とり', '門に 忍者が いるよ。']],
+    intro: [[null, '', 'まおうの城。くらい 空に いなずまが はしる。'], ['megane', 'メガネザル', 'さいごの かけらは まおうアイアイが もっている。'], ['tori', 'とり', '城の おくは アイアイの てした、ほのおドラゴンが まもってるって うわさだよ。'], ['tori', 'とり', 'まずは 門に いる 忍者だね。']],
     npc: { ninja: ['忍者', '…この 門を 通りたくば、この ことばを 見やぶれ。', '…見事。通るがよい。'] },
-    end: [['aiai', 'まおうアイアイ', 'なぜだ…　なぜ おまえは ことばを すてない…'], ['aiai', 'まおうアイアイ', 'わたしは むかし、ことばを まちがえて わらわれた。だから ことばなんて きらいだった…'], ['megane', 'メガネザル', 'まちがえても いいんだよ。カエルだって たくさん まちがえて ここまで きたんだから。'], ['aiai', 'まおうアイアイ', '…まちがえても、いいのか…'], [null, '', 'ことばの石の かけらが 6つ そろった！　石が ひかり、国じゅうに ことばが もどっていく。'], ['aiai', 'アイアイ', `…わたしも、もういちど ${LN}を まなんでみるよ。`], [null, '', 'ことばの冒険　おしまい。'], [null, '', 'せかいの石碑で 世界レベルを かえると、べつの ことばで 冒険を つづけられるよ。']] }
+    end: [['b_dragon', 'ほのおドラゴン', 'ぐおお…　アイアイさま、もうしわけ ありません…'], [null, '', 'そのとき、城の おくから まおうアイアイが あらわれた！'], ['aiai', 'まおうアイアイ', 'わたしの いちばんの てしたを たおすとは…'], ['aiai', 'まおうアイアイ', 'なぜだ…　なぜ おまえは ことばを すてない…'], ['aiai', 'まおうアイアイ', 'わたしは むかし、ことばを まちがえて わらわれた。だから ことばなんて きらいだった…'], ['megane', 'メガネザル', 'まちがえても いいんだよ。カエルだって たくさん まちがえて ここまで きたんだから。'], ['aiai', 'まおうアイアイ', '…まちがえても、いいのか…'], [null, '', 'ことばの石の かけらが 6つ そろった！　石が ひかり、国じゅうに ことばが もどっていく。'], ['aiai', 'アイアイ', `…わたしも、もういちど ${LN}を まなんでみるよ。`], [null, '', 'ことばの冒険　おしまい。'], [null, '', 'せかいの石碑で 世界レベルを かえると、べつの ことばで 冒険を つづけられるよ。']] }
 ];
 const SPEAK_NAME = { hero: 'カエル', megane: 'メガネザル', tori: 'とり' };
 const ST = () => { const s = me.story = me.story || {}; s.intro = s.intro || {}; s.talk = s.talk || {}; s.end = s.end || {}; return s; };
@@ -1868,7 +2199,7 @@ const TITLES = [
   { id: 'hunt', t: 'ことばハンター', acc: 'hat', need: 'カードを 60枚', ok: () => Object.keys(save.cards).length >= 60 },
   { id: 'boss', t: 'ボスキラー', acc: 'band', need: 'ボス・つよい まものを 12体', ok: () => (me.cnt.boss || 0) >= 12 },
   { id: 'daily', t: 'まいにちカエル', acc: 'star', need: '7日 れんぞくで きょうの目標', ok: () => !!me.best7 },
-  { id: 'hero', t: 'ことばの勇者', acc: 'crown', need: 'まおうアイアイを たおす', ok: () => !!(me.story && me.story.end && me.story.end[5]) }
+  { id: 'hero', t: 'ことばの勇者', acc: 'crown', need: 'まおうの城で 物語を おえる', ok: () => !!(me.story && me.story.end && me.story.end[5]) }
 ];
 const curTitle = () => TITLES.find(x => x.id === me.title && x.ok()) || TITLES[0];
 function checkTitles() {
@@ -1972,7 +2303,7 @@ async function reorderPick0(toks, label, sep, hintText) {
   return await new Promise(res => {
     const draw = () => {
       const full = pool.every(p => p.used);
-      acts.innerHTML = `<div class="spell ko"><span class="lab">${label}</span><div class="slots">${built.map((x, i) => `<button type="button" class="chip ko" data-i="${i}">${esc(x.t)}</button>`).join('') || '<span class="slothint">ここに ならべる（ドラッグで 入れかえ）</span>'}</div></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="okR" class="${full ? 'primary' : ''}"${full ? '' : ' disabled'}>けってい</button><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintR"${mp >= 2 && !fx.forget ? '' : ' disabled'}>${fx.forget ? 'ヒントは わすれさせられた' : 'ヒント（MP2）'}</button><button type="button" id="hintT">訳を見る</button>${reorderFlee ? '<button type="button" id="fleeR">ステージから にげる</button>' : ''}</div>`;
+      acts.innerHTML = `<div class="spell ko"><span class="lab">${label}</span><div class="slots">${built.map((x, i) => `<button type="button" class="chip ko" data-i="${i}">${esc(x.t)}</button>`).join('') || '<span class="slothint">ここに ならべる（ドラッグで 入れかえ）</span>'}</div></div><div class="tiles">${pool.map((x, k) => `<button type="button" class="tile ko${x.used ? ' used' : ''}" data-k="${k}"${x.used ? ' disabled aria-hidden="true" tabindex="-1"' : ''}>${esc(x.t)}</button>`).join('')}</div><div class="row"><button type="button" id="okR" class="${full ? 'primary' : ''}"${full ? '' : ' disabled'}>けってい</button><button type="button" id="undo"${built.length ? '' : ' disabled'}>ひとつ もどす</button><button type="button" id="hintR"${mp >= 2 && !fx.forget ? '' : ' disabled'}>${fx.forget ? 'ヒントは わすれさせられた' : 'ヒント（MP2）'}</button><button type="button" id="hintT">訳を見る</button>${inFight() ? yakuBtn() : ''}${reorderFlee ? '<button type="button" id="fleeR">ステージから にげる</button>' : ''}</div>`;
       if ($('fleeR')) $('fleeR').onclick = () => res('flee');
       acts.querySelectorAll('.tile:not(.used)').forEach(b => drag(b, () => add(pool[+b.dataset.k], built.length), idx => add(pool[+b.dataset.k], idx)));
       acts.querySelectorAll('.chip').forEach(b => drag(b, () => { const x = built.splice(+b.dataset.i, 1)[0]; x.used = false; sfx('sel'); draw(); }, idx => { const i = +b.dataset.i, x = built.splice(i, 1)[0]; built.splice(idx > i ? idx - 1 : idx, 0, x); sfx('sel'); draw(); }, () => { const x = built.splice(+b.dataset.i, 1)[0]; x.used = false; draw(); }));
@@ -2369,7 +2700,7 @@ function renderMap(keepMsg) {
   const ss = stagesIn(area), sc = ss.reduce((a, s) => a + (save.cleared[s] || 0), 0);
   if (!keepMsg) msgEl.innerHTML = `${esc(AREAS[area].name)}　★ ${sc}/${ss.length * 3}<span class="tr">マスを タップするか、やじるしキーで あるこう。光っている 入り口の 上で「入る」を おすと ステージ、家で 村。草むらでは まものが 出る。</span>`;
   if (!keepMsg && CH[area] && !talkDone(area)) msgEl.innerHTML += `<span class="tr">ストーリー：${esc(CH[area].goal)}（！の 人に 話しかけよう）</span>`;
-  acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><div class="row"><button type="button" id="aIn" class="primary" hidden>入る</button><button type="button" id="aGo">いちばん先の ステージへ</button><button type="button" id="aVil">村へ もどる</button><button type="button" id="aMis">ミッション</button>${areaOf(maxOpen()) > 0 ? '<button type="button" id="aFly">ひとっとび</button>' : ''}</div></div>`;
+  acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><div class="row"><button type="button" id="aIn" class="primary" hidden>入る</button><button type="button" id="aGo">いちばん先の ステージへ</button><button type="button" id="aVil">村へ もどる</button>${yakuBtn()}<button type="button" id="aMis">ミッション</button>${areaOf(maxOpen()) > 0 ? '<button type="button" id="aFly">ひとっとび</button>' : ''}</div></div>`;
   acts.querySelectorAll('.pad button').forEach(padHold);
   $('aGo').onclick = async () => { sfx('sel'); const s = maxOpen(); if (areaOf(s) !== area) { area = areaOf(s); [pos.x, pos.y] = WEST; renderMap(); } const i = stagesIn(area).indexOf(s), p = pathTo(...SPOTS[i]); if (p) { walking = true; for (const [nx, ny] of p) { if (scene !== 'map') break; sfx('step'); await stepTo(nx, ny); } walking = false; } enterBtn(); if (spotIndex(pos.x, pos.y) >= 0) enterStage(); else arrive(); };
   $('aIn').onclick = enterStage; enterBtn();
@@ -3329,7 +3660,7 @@ function renderTown(keepMsg) {
   goLock = false;
   scene = 'town'; foe.vis = false; hud(); clearOv();
   if (!keepMsg) msgEl.innerHTML = `${esc(AREAS[area].name)}の 村。<span class="tr">称号：${esc(curTitle().t)}　コイン ${me.coins || 0}まい　${esc(dailyText())}${(CHESTS[area] || []).some((c, i) => c.hidden && !chestOpen(area, i)) ? '<br>うわさ：この あたりの 木の あいだに すきまが あるらしい…' : ''}</span><span class="tr">お店の 入り口・村の人・看板に ぶつかると 入れるよ。下の 道から 村を 出る。</span>`;
-  acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><button type="button" id="tMenu">メニューで えらぶ</button><button type="button" id="tOut">村を出る</button></div>`;
+  acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><button type="button" id="tMenu">メニューで えらぶ</button><button type="button" id="tOut">村を出る</button>${yakuBtn()}</div>`;
   acts.querySelectorAll('.pad button').forEach(padHold);
   $('tMenu').onclick = () => { sfx('sel'); townPos = [pos.x, pos.y]; villageMenu(); };
   $('tOut').onclick = () => { sfx('hop'); leaveTown(); };
