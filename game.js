@@ -833,6 +833,8 @@ async function quizWord(word, kind) {
   btns.forEach(b => b.disabled = true);
   const ok = k >= 0 && opts[k][0] === word.w;
   noteWord(word.w, ok); combo = ok ? combo + 1 : 0; if (ok) { dailyHit(); mpTick(); }
+  // 逆向き復習の しるし(rq)は、ほかの 場所で 出したら 消す（残ると つり・宝箱などで 同じ ことばが 出つづける）
+  { const r = (save.rv || {})[word.w]; if (r && r.rq != null && r.rq <= (save.qn || 0)) delete r.rq; }
   if (k >= 0) btns[k].classList.add(ok ? 'good' : 'bad');
   btns[opts.findIndex(o => o[0] === word.w)].classList.add('good');
   if (!ok) { sfx('miss'); await say(`${k < 0 ? '時間ぎれ！' : 'ちがう！'}　${ko(word.w)} ＝ ${esc(word.m)}`); await sleep(700); }
@@ -1599,7 +1601,7 @@ function pickStageWords(pool, n) {
 // 1問だけ えらぶ（草むら・つり・宝箱・村人など）。ステージと 同じ ならび（まちがえた→まだ→時期が来た）で、さっき 出した ことばは さける
 function reviewPick(pool) {
   const qn = save.qn || 0, rv = save.rv || {};
-  const fresh = pool.filter(w => { const r = rv[w.w]; return !r || r.last == null || qn - r.last >= 6 || (r.rq != null && r.rq <= qn); });
+  const fresh = pool.filter(w => { const r = rv[w.w]; return !r || r.last == null || qn - r.last >= 6; });
   return pickStageWords(fresh.length ? fresh : pool, 1)[0] || pick(pool);
 }
 // ---------- ⑤ 毎日の目標と 連続記録 ----------
