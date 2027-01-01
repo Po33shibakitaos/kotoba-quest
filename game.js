@@ -32,6 +32,17 @@ const KEY = 'wq_' + D.lang + '_' + (D.id || 'k2j') + '_v1';
 // save = この級の記録（カード・クリア）、me = この言語の主人公（レベル・装備・コイン・ストーリー）。世界レベル（級）を変えても me は引きつぐ
 let save = { cleared: {}, cards: {} };
 const HKEY = 'wq_' + D.lang + '_hero_v1';
+// 世界の 進みぐあい（エリア・周・ストーリー）は 主人公（me）の もの。級の ことばは save.off の エリアから ならべる
+// 級を かえるとき wq_mode：carry＝いまの エリアから つづける（ことばは その級の つづきから）、fresh＝はじまりの草原から
+const MODE = (() => { try { const m = JSON.parse(localStorage.getItem('wq_mode') || 'null'); if (m && m.k === KEY) return m.m; } catch (e) {} return null; })();
+const OFF = (() => { try {
+  if (MODE === 'fresh') return 0;
+  const s = JSON.parse(localStorage.getItem(KEY) || 'null') || {}, o = s.off || 0;
+  if (MODE !== 'carry') return o;
+  const h = JSON.parse(localStorage.getItem(HKEY) || 'null') || {};
+  let t = o * 6; while ((s.cleared || {})[t] > 0) t++;
+  return Math.max(0, (h.wa || 0) - Math.floor((t - o * 6) / 6));
+} catch (e) { return 0; } })(), S0 = OFF * 6;
 let me = { st: null, items: { yaku: 0, ishi: 0 }, coins: 0, muted: false, tts: true, timer: true, yatai: 0, cnt: {}, mis: {}, story: {} };
 let MAXH = 24, MAXM = 8, hearts = 24, mp = 8;
 function loadSave(extra) {
@@ -41,12 +52,19 @@ function loadSave(extra) {
   else ['st', 'items', 'coins', 'muted', 'tts', 'timer', 'yatai'].forEach(k => { if (save[k] != null) me[k] = save[k]; }); // 前のセーブ（級ごと）から引きつぐ
   ['st', 'items', 'coins', 'muted', 'tts', 'timer', 'yatai'].forEach(k => delete save[k]);
   me.cnt = me.cnt || {}; me.mis = me.mis || {}; me.story = me.story || {};
+  if (!MODE && (save.off || 0) !== OFF) { location.reload(); return false; } // クラウドから べつの セーブが 来たとき
+  if (MODE) {
+    if (MODE === 'fresh') { save.cleared = {}; me.story = {}; me.chest = {}; me.gate = {}; me.folkA = {}; }
+    else { const d6 = (OFF - (save.off || 0)) * 6, c = {}; Object.keys(save.cleared || {}).forEach(k => c[+k + d6] = save.cleared[k]); save.cleared = c; }
+    me.pos = null; try { localStorage.removeItem('wq_mode'); } catch (e) {}
+  }
+  save.off = OFF;
   // マップを 広くした（20×11 → 40×22）ので、前の 場所は 村の 前に もどす
   if (me.mapv !== 2) { if (me.pos) { me.pos.x = VILLAGE[0]; me.pos.y = VILLAGE[1]; delete me.pos.t; } me.mapv = 2; }
   if (extra && extra.save && !Object.keys(save.cards).length) Object.assign(save, extra.save);
 }
 try { localStorage.setItem('wq_last_' + D.lang, D.id); } catch (e) {}
-function store() { if (me.st) { me.st.hp = hearts; me.st.mp = mp; } save._t = me._t = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(save)); localStorage.setItem(HKEY, JSON.stringify(me)); } catch (e) {} cloudPush(); }
+function store() { if (me.st) { me.st.hp = hearts; me.st.mp = mp; } me.wa = areaOf(maxOpen0()); save._t = me._t = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(save)); localStorage.setItem(HKEY, JSON.stringify(me)); } catch (e) {} cloudPush(); }
 // アーティファクトは 更新すると ブラウザの セーブが きえることが あるので、本人だけが 見られる 場所にも のこす
 let cSave = null, cloudTimer = 0;
 function cloudPush() { if (!cSave) return; clearTimeout(cloudTimer); cloudTimer = setTimeout(() => { try { cSave.s.set({ j: JSON.stringify(save), t: save._t || 0 }).catch(() => {}); cSave.h.set({ j: JSON.stringify(me), t: me._t || 0 }).catch(() => {}); } catch (e) {} }, 1500); }
@@ -68,7 +86,7 @@ const byW = Object.fromEntries(WORDS.map(x => [x.w, x]));
 // 1エリア 60語（単語が 360語より 少ない級は 6エリアに なるように へらす）。1エリア 6ステージ
 // ステージに 出るのは 各10語の うち 前の 5語。のこりの 5語は 草むら・宝箱・村人などで 出る（FIELD）
 const PER_AREA_W = WORDS.length >= 360 ? 60 : Math.max(36, Math.floor(WORDS.length / 6)), SLOT = Math.max(PER, Math.floor(PER_AREA_W / 6));
-const STAGES = [], FIELD = [];
+const STAGES = Array.from({ length: S0 }, () => []), FIELD = Array.from({ length: S0 }, () => []); // off より 前の エリアは ほかの 級で すすんだ ぶん（ことばなし）
 for (let a0 = 0; a0 < WORDS.length; a0 += PER_AREA_W) {
   const L = WORDS.slice(a0, a0 + PER_AREA_W);
   for (let k = 0; k < 6 && k * SLOT < L.length; k++) { const c = L.slice(k * SLOT, k === 5 ? L.length : (k + 1) * SLOT); STAGES.push(c.slice(0, PER)); FIELD.push(c.slice(PER)); }
@@ -85,7 +103,7 @@ function sprite(rows, pal, white) {
   return c;
 }
 // キャラはユーザーの絵を そのまま 使う（sprites/*.png は 4倍の 大きさ、tools/make-art.html で作る）
-const SPR_NAMES = ['hero', 'mogura', 'tamarin', 'kumaki', 'megane', 'inu', 'karasu', 'tori', 'same', 'wani', 'kawauso', 'ninja', 'ebi', 'kani', 'kaika', 'saboten', 'shiro', 'yonin', 'budou', 'budou2', 'aiai', 't_boy', 't_houki', 't_pocha', 't_wao', 't_sakana', 't_cheeta', 't_hari', 't_pug', 't_pen', 't_hamu', 't_kanmuri', 't_taiko', 't_fusen', 't_kirin'];
+const SPR_NAMES = ['hero', 'mogura', 'tamarin', 'kumaki', 'megane', 'inu', 'karasu', 'tori', 'same', 'wani', 'kawauso', 'ninja', 'ebi', 'kani', 'kaika', 'saboten', 'shiro', 'yonin', 'budou', 'budou2', 'aiai', 't_boy', 't_houki', 't_pocha', 't_wao', 't_sakana', 't_cheeta', 't_hari', 't_pug', 't_pen', 't_hamu', 't_kanmuri', 't_taiko', 't_fusen', 't_kirin', 'g_snail'];
 const SPR = {};
 function whiteOf(img) { const c = mk(img.width * HI, img.height * HI), x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return hiWrap(c); }
 const sprReady = Promise.all(SPR_NAMES.map(n => new Promise(r => { const i = new Image(); i.onload = () => { hiWrap(i); SPR[n] = [i, whiteOf(i)]; r(); }; i.onerror = () => r(); i.src = 'sprites/' + n + '.png'; })));
@@ -1064,7 +1082,7 @@ const BOSS_LINES = {
 };
 const effA = a => a <= 5 ? a : 5 + Math.log2(a - 4) * 1.5;
 const areaOf = s => Math.min(AREAS.length - 1, Math.floor(s / PERAREA));
-const stagesIn = a => { const r = []; for (let s = 0; s < STAGES.length; s++) if (areaOf(s) === a) r.push(s); return r; };
+const stagesIn = a => { const r = []; for (let s = 0; s < STAGES.length; s++) if (areaOf(s) === a && STAGES[s].length) r.push(s); return r; };
 
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function circ(x, cx0, cy0, r, col) { x.fillStyle = col; for (let y = -r; y <= r; y++) { const w = Math.floor(Math.sqrt(r * r - y * y)); x.fillRect(cx0 - w, cy0 + y, w * 2 + 1, 1); } }
@@ -1307,6 +1325,8 @@ function dHouse(x, hx, kind, roof, label, lv, R, hy = 2) {
   if (kind === 'inn') { pot(L + 4, '#ff8fa3'); pot(L + w - 4, '#fff'); if (lv > 1) { barrel(L + w + 4); // ベッドの つるし看板
       LINE(x, INK, 1.1, L + 1, top + 17, L - 7, top + 17); toonShape(x, rrP(L - 9, top + 19, 9, 8, 1), '#f3cf8e', .6, .8); LINE(x, INK, .5, L - 7, top + 17, L - 7, top + 19); LINE(x, INK, .5, L - 2, top + 17, L - 2, top + 19); x.fillStyle = '#fff'; x.fillRect(L - 7.5, top + 22, 2.4, 2); x.fillStyle = '#4fa3e8'; x.fillRect(L - 5.2, top + 22.4, 4, 1.8); LINE(x, wood, .6, L - 7.8, top + 21.2, L - 7.8, top + 25.4); LINE(x, wood, .6, L - 7.8, top + 24.5, L - 1, top + 24.5, L - 1, top + 25.4); } }
   else if (kind === 'shop') { barrel(L + 4); if (lv > 1) { toonShape(x, rrP(L + w - 6, bot - 5, 8, 6, .6), '#c97f3c', .5, .7); for (let i = 0; i < 3; i++) { DOT(x, L + w - 4 + i * 2, bot - 5.4, 1.3, INK); DOT(x, L + w - 4 + i * 2, bot - 5.4, 1, i % 2 ? '#ffb03b' : '#ff5a4d'); } } }
+  else if (kind === 'zk') { for (let i = 0; i < 4; i++) toonShape(x, rrP(L + 1 - (i % 2) * .6, bot - 2.4 - i * 2.2, 8 + (i % 2), 2.2, .5), ['#9b6fc4', '#e8505b', '#f2ead8', '#4fa3e8'][i], 0, .5); pot(L + w - 4, '#b9a2f2'); LINE(x, INK, 1.1, L + 1, top + 17, L - 7, top + 17); LINE(x, INK, .5, L - 8, top + 17, L - 8, top + 19); LINE(x, INK, .5, L - 2, top + 17, L - 2, top + 19); toonShape(x, P(x => { x.moveTo(L - 11, top + 20); x.quadraticCurveTo(L - 8, top + 18.6, L - 5, top + 20.4); x.quadraticCurveTo(L - 2, top + 18.6, L + 1, top + 20); x.lineTo(L + 1, top + 26); x.quadraticCurveTo(L - 2, top + 24.6, L - 5, top + 26.4); x.quadraticCurveTo(L - 8, top + 24.6, L - 11, top + 26); x.closePath(); }), '#fffaf0', .6, .8); LINE(x, '#9b6fc4', .6, L - 5, top + 20.4, L - 5, top + 26.4); for (const o of [-9, -3]) { LINE(x, '#b0a6bd', .35, L + o, top + 22, L + o + 3, top + 22); LINE(x, '#b0a6bd', .35, L + o, top + 23.6, L + o + 3, top + 23.6); } }
+  else if (kind === 'smith') { barrel(L + 4); GLOW(x, L + w - 3, bot - 4, 7, '#ff8a3c', '66'); toonShape(x, P(x => { x.moveTo(L + w - 10, bot - 6); x.lineTo(L + w - 1, bot - 6); x.lineTo(L + w - 1, bot - 4.4); x.lineTo(L + w - 6, bot - 4.4); x.quadraticCurveTo(L + w - 9.4, bot - 4.6, L + w - 10, bot - 6); x.closePath(); }), '#6e6880', .4, .7); toonShape(x, rrP(L + w - 6.6, bot - 4.4, 3.4, 4.4, .4), '#5f5870', 0, .6); LINE(x, INK, 1.1, L + 1, top + 17, L - 7, top + 17); toonShape(x, rrP(L - 10, top + 19, 10, 8, 1), '#f3cf8e', .6, .8); LINE(x, INK, .5, L - 8, top + 17, L - 8, top + 19); LINE(x, INK, .5, L - 2, top + 17, L - 2, top + 19); LINE(x, '#8a5228', 1, L - 7.6, top + 25.4, L - 3, top + 21.6); toonShape(x, rrP(L - 4.6, top + 20, 3.6, 2.4, .5), '#6e6880', 0, .5); }
   else { pot(L + 4, '#b9a2f2'); if (lv > 1) pot(L + w - 4, '#ffd23f'); }
 }
 const ELL = (x, a, b, rx, ry, col, rot = 0) => { x.fillStyle = col; x.beginPath(); x.ellipse(a, b, rx, ry, rot, 0, 7); x.fill(); };
@@ -1684,10 +1704,11 @@ function frame(t) {
   if (scene === 'map') drawMap(t);
   else if (scene === 'town') drawTown(t);
   else if (scene === 'shopin') drawShopIn(t);
+  else if (scene === 'guildin') drawGuildIn(t);
   else if (scene === 'room') drawRoom(t);
   else {
     if (scene === 'dungeon' || scene === 'dlist') drawDungeon(t); else if (scene === 'yatai') drawYatai(t); else { cx.drawImage(BG[area], 0, 0); ambient(t); }
-    if (scene === 'battle' || scene === 'title' || scene === 'dungeon' || scene === 'yatai' || scene === 'talk') party().forEach((al, i) => { const sp = SPR[al.id]; if (sp) drawActor(sp[0], sp[1], 1, hero.x - 30 - i * 22 + (al.dx || 0), 0, 1, (al.dy || 0) + (Math.sin(t / 300 + i) > 0 ? 0 : -1)); });
+    if (scene === 'battle' || scene === 'title' || scene === 'dungeon' || scene === 'yatai' || scene === 'talk') party().forEach((al, i) => { const sp = SPR[al.id]; if (sp) drawActor(sp[0], sp[1], al.comp ? Math.min(1, 34 / sp[0].height) : 1, hero.x - 30 - i * 22 + (al.dx || 0), 0, 1, (al.dy || 0) + (Math.sin(t / 300 + i) > 0 ? 0 : -1)); });
     if (scene === 'movie') drawMovie(t);
     if (scene === 'yatai') drawCounter(t);
     if (scene === 'fish') drawFish(t);
@@ -1708,7 +1729,7 @@ function frame(t) {
   if (scene === 'movie') drawMovieTop();
   if (world) cx.restore();
   drawBossFx(t);
-  if (scene === 'map' || scene === 'town' || scene === 'shopin') fieldStatus();
+  if (scene === 'map' || scene === 'town' || scene === 'shopin' || scene === 'guildin') fieldStatus();
   cx.restore();
   drawTrans();
 }
@@ -1717,7 +1738,7 @@ function bar(x, y, w, h, f, col, bg) { cx.beginPath(); cx.roundRect(x, y, w, h, 
 // マップ・村・店の 左上：つよさの まど（タップで くわしく）
 const ST_BOX = { x: W - 78, y: 4, w: 74, h: 34 };
 // 村では 家に かぶらないよう 左下
-const stBox = () => scene === 'town' ? { x: 4, y: H - 38, w: 74, h: 34 } : ST_BOX;
+const stBox = () => scene === 'town' || scene === 'guildin' ? { x: 4, y: H - 38, w: 74, h: 34 } : ST_BOX;
 function fieldStatus() {
   if (!me.st || D.yataiOnly) return;
   const { x, y, w, h } = stBox(), f = Math.max(0, hearts / MAXH);
@@ -1736,7 +1757,7 @@ function fieldStatus() {
 }
 function showStatus() {
   if (!me.st) return; sfx('sel');
-  const W0 = WEAPONS[me.st.wep], A0 = ARMORS[me.st.arm], it = me.items || {};
+  const W0 = gearW() || WEAPONS[me.st.wep], A0 = gearA() || ARMORS[me.st.arm], it = me.items || {};
   msgEl.innerHTML = `<b>つよさ</b>　カエル Lv${me.st.lv}（つぎの レベルまで あと ${needExp(me.st.lv) - me.st.exp}）<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}　こうげき ${atkOf()}　まもり ${defOf()}<br>ぶき：${esc(W0.name)}　よろい：${esc(A0.name)}<br>コイン ${me.coins || 0}　やくそう ${it.yaku || 0}　ひかりの石 ${it.ishi || 0}　カード ${Object.keys(save.cards).length}/${WORDS.length}<br>コレクション ${Object.keys(me.coll || {}).length}こ${Object.keys(me.coll || {}).length ? '：' + Object.keys(me.coll).map(a => esc(collName(+a))).join('・') : '（ふしぎな 門の 先で 見つかる）'}</span>`;
 }
 // 敵の まど：右上に なまえ・Lv・HP
@@ -1766,7 +1787,7 @@ function statusBox() {
   cx.restore();
 }
 const pos = { x: VILLAGE[0], y: VILLAGE[1], px: 0, py: 0, dir: 1, moving: false };
-function tileAt(x, y) { if (x < 0 || y < 0 || x >= MW || y >= MH) return 2; return scene === 'town' ? TW().g[y][x] : GRID[area][y][x]; }
+function tileAt(x, y) { if (scene === 'guildin') return guildTile(x, y); if (x < 0 || y < 0 || x >= MW || y >= MH) return 2; return scene === 'town' ? TW().g[y][x] : GRID[area][y][x]; }
 const spotIndex = (x, y) => scene === 'town' ? -1 : SPOTS.findIndex(([sx, sy], i) => sx === x && sy === y && i < stagesIn(area).length);
 function drawMap(t) {
   cx.drawImage(MAPS[area], 0, 0);
@@ -1782,7 +1803,7 @@ function drawMap(t) {
     if (done) { const fx0 = x + hw - 1, wv = Math.sin(t / 260) * .7; LINE(cx, INK, 1.1, fx0, y - 5, fx0, y - 17); toonShape(cx, P(c => { c.moveTo(fx0, y - 17); c.quadraticCurveTo(fx0 + 3, y - 18.4 + wv, fx0 + 6.5, y - 16.4 - wv); c.lineTo(fx0 + 6.5, y - 12.4 - wv); c.quadraticCurveTo(fx0 + 3, y - 14 + wv, fx0, y - 12.6); c.closePath(); }), '#ff4d5e', 0, .7); }
   });
   // 出口
-  const canE = area < AREAS.length - 1 && areaOf(maxOpen()) > area, canW = area > 0;
+  const canE = area < AREAS.length - 1 && areaOf(maxOpen()) > area, canW = area > OFF;
   const arrow = ([tx, ty], dir, on) => { const x = tx * TS + 8, y = MY + ty * TS + 8; cx.fillStyle = on ? ((t / 400 | 0) % 2 ? '#fff' : '#ffd23f') : '#00000066'; for (let i = 0; i < 5; i++) cx.fillRect(x + dir * (i - 2) - (dir < 0 ? 0 : 0), y - (4 - i), 1, (4 - i) * 2 + 1); };
   arrow(EAST, 1, canE); if (canW) arrow(WEST, -1, true);
   drawGate(t); drawColl(t); drawChests(t); drawNpcs(t); drawFolk(t);
@@ -1920,16 +1941,17 @@ async function foeOut(big) {
 
 // ---------- なかま（じゅもん） ----------
 const areaDone = a => stagesIn(a).every(s => save.cleared[s] > 0);
-const party = () => ALLIES.filter(a => a.from < 0 || areaDone(a.from));
+const slotAlly = () => (me.ally && me.comp && me.comp[me.ally] && COMP[me.ally]) || ALLIES[0];
+const party = () => [slotAlly(), ...ALLIES.slice(1).filter(a => areaDone(a.from))];
 async function allyHop(al) { sfx('hop'); await anim(360, p => { al.dy = -Math.sin(p * Math.PI) * 12; al.dx = Math.sin(p * Math.PI) * 14; }); al.dy = 0; al.dx = 0; }
 
 // ---------- ステータス（レベル・HP・MP・装備） ----------
-const WEAPONS = [{ name: 'すで', atk: 0, price: 0 }, { name: 'きのえだ', atk: 3, price: 15 }, { name: 'てつのつるぎ', atk: 7, price: 45 }, { name: 'ほしのつるぎ', atk: 12, price: 120 }];
-const ARMORS = [{ name: 'ぬののふく', def: 0, price: 0 }, { name: 'かわのよろい', def: 2, price: 20 }, { name: 'うろこのよろい', def: 5, price: 60 }, { name: 'ほしのよろい', def: 9, price: 150 }];
+const WEAPONS = [{ name: 'すで', atk: 0, price: 0 }, { name: 'きのえだ', atk: 3, price: 15 }, { name: 'てつのつるぎ', atk: 7, price: 45, mat: [['0n', 3], ['1n', 3]] }, { name: 'ほしのつるぎ', atk: 12, mat: [['2n', 3], ['3n', 3]], price: 120 }];
+const ARMORS = [{ name: 'ぬののふく', def: 0, price: 0 }, { name: 'かわのよろい', def: 2, price: 20 }, { name: 'うろこのよろい', def: 5, price: 60, mat: [['0n', 3], ['1n', 3]] }, { name: 'ほしのよろい', def: 9, mat: [['2n', 3], ['3n', 3]], price: 150 }];
 const needExp = lv => Math.round(8 * Math.pow(lv, 1.6)); // つぎのレベルまでに いる経験値
 function stats() { const s = me.st; MAXH = 24 + (s.lv - 1) * 5; MAXM = 8 + (s.lv - 1) * 2; }
-const atkOf = () => 6 + (me.st.lv - 1) * 2 + WEAPONS[me.st.wep].atk;
-const defOf = () => 1 + Math.floor((me.st.lv - 1) / 2) + ARMORS[me.st.arm].def;
+const atkOf = () => 6 + (me.st.lv - 1) * 2 + (gearW() ? gearW().atk : WEAPONS[me.st.wep].atk);
+const defOf = () => 1 + Math.floor((me.st.lv - 1) / 2) + (gearA() ? gearA().def : ARMORS[me.st.arm].def);
 const rnd = (a, b) => a + Math.random() * (b - a);
 function hurt(d) { hearts = Math.max(0, hearts - d); popNum(hero.x + hero.dx, GY - 40, d, '#ff6b6b'); hud(); store(); }
 function heal(d, m) { hearts = Math.min(MAXH, hearts + d); if (m) mp = Math.min(MAXM, mp + m); if (d) popNum(hero.x, GY - 40, d, '#7dff9b'); hud(); store(); }
@@ -1957,6 +1979,7 @@ function itemTools(box, glow) {
 function comboFx(n) { parts.push({ num: n + 'れんぞく!', x: hero.x + 10, y: GY - 46, vy: -.5, life: 70, c: '#ff8a3d' }); }
 function popNum(x, y, v, col) { parts.push({ num: String(v), x, y, vy: -1.2, life: 46, c: col }); }
 async function gainExp(n) {
+  if (hasAb('exp')) n = Math.round(n * 1.15);
   me.st.exp += n;
   while (me.st.exp >= needExp(me.st.lv)) {
     me.st.exp -= needExp(me.st.lv); const h0 = MAXH, m0 = MAXM; me.st.lv++; stats();
@@ -1969,7 +1992,7 @@ async function gainExp(n) {
 
 // ---------- ゲームの流れ ----------
 let miss = 0, stage = 0, got = [], stageWords = [];
-const maxOpen0 = () => { let s = 0; while (save.cleared[s] > 0 && s < STAGES.length - 1) s++; return s; };
+const maxOpen0 = () => { let s = S0; while (save.cleared[s] > 0 && s < STAGES.length - 1) s++; return s; };
 // アーティファクト版（claude.ai の 中）は 確認用：ぜんぶの エリア・ステージを ひらく。GitHub Pages 版は ふつう
 // GitHub Pages・手もとの テスト（localhost）以外＝アーティファクト版
 const OPEN_ALL = !/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname) || /[?&]openall/.test(location.search);
@@ -1990,7 +2013,7 @@ function timedPick(btns, sec) {
     const fin = k => { if (done) return; done = true; clearTimeout(to); keyHook = null; acts.querySelector('.timer')?.classList.add('stop'); r(k); };
     btns.forEach((b, k) => b.onclick = () => { sfx('sel'); fin(k); });
     keyHook = e => { const d = +e.key; if (d >= 1 && d <= btns.length && !btns[d - 1].disabled) fin(d - 1); };
-    if (timerOn() && sec) {
+    if (timerOn() && sec && !noTimeNow()) {
       const bar = document.createElement('div'); bar.className = 'timer'; bar.innerHTML = `<i style="animation-duration:${sec}s"></i>`; acts.prepend(bar);
       to = setTimeout(() => fin(-1), sec * 1000);
     }
@@ -2000,7 +2023,7 @@ function timedPick(btns, sec) {
 let combo = 0, mpCount = 0, quizFlee = null;
 function mpTick() { if (++mpCount >= 3) { mpCount = 0; if (mp < MAXM) { const n = Math.min(combo >= 10 ? 3 : combo >= 5 ? 2 : 1, MAXM - mp); mp += n; hud(); toast(`MPが ${n} かいふく！${combo >= 5 ? `（${combo}れんぞく ボーナス）` : ''}`); } } }
 const comboMul = () => 1 + Math.min(Math.max(combo - 1, 0), 4) * .15;
-function questionSec() { let s = 20; if (fx.freeze) s = 10; return s; }
+function questionSec() { let s = 20; if (fx.freeze) s = 10; if (hasAb('time')) s += 3; if (fx.longT) { s += 5; fx.longT = false; } return s; }
 // まものとの1問。kind 0=単語→意味 1=意味→単語 2=聞きとり
 // ---------- 詠唱魔法：MPを 多めに つかって、ことばを 文字から ならべる。成功すると ダメージ 2ばい＋あいては 1回 うごけない ----------
 const CHANT_MP = 5;
@@ -2034,7 +2057,7 @@ async function quizWord(word, kind) {
   if (kind === 2) $('again').onclick = () => speak(word.w);
   if (fx.hint && !word.free && word.s) { msgEl.innerHTML += `<span class="tr">ヒント：${esc(word.s.replace('＿＿', word.a))}　${esc(word.t)}</span>`; fx.hint = false; }
   const hideK = fx.hide ? Math.random() * 4 | 0 : -1;
-  acts.innerHTML = '<div class="choices">' + opts.map((o, k) => `<button type="button" data-k="${k}"${fx.gone && o[0] !== word.w && opts.filter(x => x[0] !== word.w).indexOf(o) < 2 ? ' disabled' : ''} class="${fx.glow && o[0] === word.w ? 'glowb' : ''}"><kbd>${k + 1}</kbd>${k === hideK ? '？？？' : showW ? ko(o[0]) : esc(o[1])}</button>`).join('') + '</div>';
+  acts.innerHTML = '<div class="choices">' + opts.map((o, k) => `<button type="button" data-k="${k}"${fx.gone && o[0] !== word.w && opts.filter(x => x[0] !== word.w).indexOf(o) < (fx.gone === 3 ? 3 : 2) ? ' disabled' : ''} class="${fx.glow && o[0] === word.w ? 'glowb' : ''}"><kbd>${k + 1}</kbd>${k === hideK ? '？？？' : showW ? ko(o[0]) : esc(o[1])}</button>`).join('') + '</div>';
   const sec = questionSec(); fx.hide = fx.freeze = fx.gone = fx.glow = false;
   // ヒント（MP2：まちがいを 2つ けす）・にげる
   const tools = document.createElement('div'); tools.className = 'row qtools';
@@ -2077,11 +2100,14 @@ function makeFoe(boss, field) {
 // 主人公のこうげき。fixed があればその量（ボスは問題数で割る）
 async function heroHit(E, fixed, crit) {
   let d = fixed ?? Math.round(atkOf() * rnd(.85, 1.15));
-  const kai = crit || Math.random() < 1 / 12;
+  const kai = crit || Math.random() < (hasAb('crit') ? .2 : 1 / 12), S1 = party()[0]; let extra = '';
   if (kai) d = Math.round(d * (fixed == null ? 1.8 : 1.5));
   if (fixed == null && combo >= 2) d = Math.round(d * comboMul());
+  if (fixed == null && S1.id === 't_taiko' && combo >= 3) { d = Math.round(d * 1.25); extra += '太鼓の リズム！　'; }
+  if (fixed == null && S1.id === 't_kanmuri' && mp >= 1 && Math.random() < .3) { mp--; hud(); d = Math.round(d * 1.5); extra += '犬の 家来が ついげき！　'; }
+  me.bestCombo = Math.max(me.bestCombo || 0, combo);
   if (fx.power) { d = fixed == null ? d * 2 : d; fx.power = false; }
-  if (fx.shell && fixed == null) { d = Math.ceil(d / 2); fx.shell = false; }
+  if (fx.shell && fixed == null) { if (!hasAb('shell')) d = Math.ceil(d / 2); fx.shell = false; }
   if (fx.chant) { d *= 2; fx.chant = false; fx.shell = false; }
   await heroAttack(E.boss ? 100 : 118);
   if (E.boss && E.hp - d < 0) d = E.hp;
@@ -2089,7 +2115,9 @@ async function heroHit(E, fixed, crit) {
   if (E.boss && E.hp <= 0) await finishFx();
   popNum(foe.x + foe.dx, GY - (foe.s ? foe.s.height : 30) - 4, d, combo >= 2 ? '#ffd23f' : '#ffffff');
   if (combo >= 2) { sfx('card'); comboFx(combo); }
-  await say(`${combo >= 2 ? `<b class="combo">${combo}れんぞく！</b>　` : ''}${kai ? 'かいしんの いちげき！　' : ''}${esc(E.name)}に ${d}の ダメージ！`);
+  if (hasAb('heal') && Math.random() < .25 && hearts < MAXH) { heal(3); extra += 'HP+3　'; }
+  if (hasAb('mp') && Math.random() < .2 && mp < MAXM) { mp++; hud(); extra += 'MP+1　'; }
+  await say(`${combo >= 2 ? `<b class="combo">${combo}れんぞく！</b>　` : ''}${kai ? 'かいしんの いちげき！　' : ''}${extra}${esc(E.name)}に ${d}の ダメージ！`);
   await sleep(350);
 }
 const QUIRKS = {
@@ -2116,13 +2144,16 @@ async function enemyTurn(E) {
     if ((area >= 1 || E.boss) && Math.random() < .17) { E.charged = true; sfx('appear'); await say(`${esc(E.name)}は ちからを ためている…！　つぎの問題に 正解すれば かわせる。`); await sleep(400); return true; }
     if (q && Math.random() < q.p) {
       sfx('appear'); await say(q.say(esc(E.name))); await sleep(500);
-      if (q.fx) fx[q.fx] = true;
+      if (q.fx === 'forget' && (hasAb('forget') || bufEf('guard'))) { await say('…しかし わすれの じゅもんは はねかえされた！'); await sleep(300); } else if (q.fx) fx[q.fx] = true;
       if (q.twice) times = 2; else if (!q.hit) return true;
     }
   }
   for (let i = 0; i < times; i++) {
+    if (fx.cheer > 0) { fx.cheer--; await foeAttack(); sfx('appear'); await say('村の みんなが たてに なって まもってくれた！'); await sleep(350); continue; }
+    if (fx.float) { fx.float = false; await foeAttack(); sfx('hop'); await say('風船で ふわっと かわした！'); await sleep(350); continue; }
+    if (hasAb('dodge') && Math.random() < .15) { await foeAttack(); sfx('hop'); await say('木の葉の マントで ひらりと かわした！'); await sleep(350); continue; }
     await foeAttack();
-    const d = Math.max(1, Math.round((E.atk * mult * (area === 0 && !ura ? .5 : 1) - defOf() / 2) * rnd(.8, 1.2)));
+    const d = Math.max(1, Math.round((E.atk * mult * (area === 0 && !ura ? .5 : 1) * (bufEf('guard') ? .7 : 1) - defOf() / 2) * rnd(.8, 1.2)));
     hurt(d);
     await say(`${esc(E.name)}の こうげき！　カエルは ${d}の ダメージを うけた。`); await sleep(350);
     if (hearts <= 0) return false;
@@ -2134,11 +2165,15 @@ async function command(E, q) {
   // コマンドは なし（テンポ優先）。ピンチや まちがいの あとは、なかまと どうぐが 自動で 手伝う
   const al = id => party().find(a => a.id === id);
   if (hearts <= MAXH * .35) {
-    if (al('megane') && mp >= 3) { mp -= 3; hud(); await allyHop(al('megane')); sfx('card'); burst(hero.x, GY - 16, ['#7dff9b', '#ffffff', '#ffb3c7'], 16); const d = Math.round(MAXH * .45); heal(d); await say(`メガネザルの いやし！　HPが ${d} かいふくした。`); await sleep(350); }
+    if (al('t_kirin') && mp >= 2) { mp -= 2; hud(); await allyHop(al('t_kirin')); sfx('card'); const d = Math.round(MAXH * .35); heal(d); fx.longT = true; await say(`キリンの バスで ひとやすみ！　HPが ${d} かいふく。つぎの 問題は 時間が のびる。`); await sleep(350); }
+    else if (al('kumaki') && mp >= 5) { mp -= 5; hud(); await allyHop(al('kumaki')); sfx('card'); const d = Math.round(MAXH * .6); heal(d); await say(`クマの おひるね…　いっしょに ねたら HPが ${d} かいふくした。`); await sleep(350); }
+    else if (al('megane') && mp >= 3) { mp -= 3; hud(); await allyHop(al('megane')); sfx('card'); burst(hero.x, GY - 16, ['#7dff9b', '#ffffff', '#ffb3c7'], 16); const d = Math.round(MAXH * .45); heal(d); await say(`メガネザルの いやし！　HPが ${d} かいふくした。`); await sleep(350); }
     else if (me.items.yaku > 0) { me.items.yaku--; sfx('card'); heal(30); store(); await say('ピンチ！　やくそうを つかった。HPが 30 かいふくした。'); await sleep(350); }
   }
   if (E.tried && !E.lastOk) {
-    if (al('megane') && mp >= 2) { mp -= 2; hud(); await allyHop(al('megane')); fx.gone = true; sfx('appear'); await say('メガネザルが 見ぬいた！　まちがいが 2つ きえる。'); await sleep(300); }
+    if (al('yonin') && mp >= 3) { mp -= 3; hud(); await allyHop(al('yonin')); fx.gone = 3; sfx('appear'); await say('イチ・ニッ・サン！　4人が まちがいを 3つ けした！'); await sleep(300); }
+    else if (al('t_fusen') && mp >= 2 && !fx.float) { mp -= 2; hud(); await allyHop(al('t_fusen')); fx.float = true; sfx('appear'); await say('風船リスが 風船を くれた！　つぎの こうげきを 1回 かわせる。'); await sleep(300); }
+    else if (al('megane') && mp >= 2) { mp -= 2; hud(); await allyHop(al('megane')); fx.gone = true; sfx('appear'); await say('メガネザルが 見ぬいた！　まちがいが 2つ きえる。'); await sleep(300); }
     else if (al('tori') && mp >= 1 && !fx.forget) { mp -= 1; hud(); await allyHop(al('tori')); fx.hint = true; sfx('card'); await say('とりが ヒントを はこんできた！'); await sleep(300); }
     else if (me.items.ishi > 0) { me.items.ishi--; fx.glow = true; store(); sfx('card'); await say('ひかりの石が かがやいた！'); await sleep(300); }
   }
@@ -2158,11 +2193,12 @@ async function encounter(word, i, n, field) {
   let kd0 = revIn ? 1 : save.cards[word.w] && word.s && Math.random() < .35 ? 3 : 0;
   const fw = revIn ? `「${esc(word.m)}」の ` : '';
   acts.innerHTML = ''; await foeIn(false); tagAt('？');
-  const E = makeFoe(false, field); E.max = E.hp; foeShow(E);
+  const E = makeFoe(false, field); const pv = save.prev && save.prev[word.w]; if (pv) { delete save.prev[word.w]; E.hp = Math.ceil(E.hp * .6); } E.max = E.hp; foeShow(E);
   await say((field ? `${esc(E.name)}が ${fw}ふだを持って とびだしてきた！` : `まもの ${i + 1}/${n}：${esc(E.name)}が ${fw}ふだを持って あらわれた！`) + (revIn ? '<span class="tr">前に 正解した ことばの ふくしゅう！</span>' : ''));
   await sleep(300);
   let first = true, round = 0, orig = word;
-  if (Math.random() < .2) { await say(`${esc(E.name)}は いきなり おそいかかってきた！`); if (!await enemyTurn(E)) return false; }
+  if (pv) { sfx('appear'); await say('予習した ことばの ふだだ！　まものは ひるんで いる。<span class="tr">まものの HPが へった。いきなり おそってこない。</span>'); await sleep(400); }
+  else if (Math.random() < .2) { await say(`${esc(E.name)}は いきなり おそいかかってきた！`); if (!await enemyTurn(E)) return false; }
   while (true) {
     const c = await command(E);
     E.lastOk = false;
@@ -2188,14 +2224,14 @@ async function encounter(word, i, n, field) {
           const lv = first ? 2 : 1, prev = save.cards[word.w];
           save.cards[word.w] = { lv: Math.max(lv, prev ? prev.lv : 0), n: (prev ? prev.n : 0) + 1 };
           me.coins = (me.coins || 0) + E.gold; got.push(word.w); store(); hud();
-          me.cnt.kill = (me.cnt.kill || 0) + 1;
+          me.cnt.kill = (me.cnt.kill || 0) + 1; await dropMat(E);
           await say(`${esc(E.name)}を たおした！　「${ko(word.w)}」${word.p ? `（${esc(word.p)}）` : ''}＝ ${esc(word.m)}${first ? '　★' : ''}　けいけんち ${E.exp}${E.gold ? "・コイン " + E.gold : ""}`);
           await sleep(400); await gainExp(E.exp);
           return true;
         }
         kd0 = word.s && !word.free && Math.random() < .5 ? 3 : 2; // まだ たおれていない：同じ ことばを 例文か 聞きとりで（ふだは かくす）
       } else {
-        miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300);
+        miss++; combo = comboAfterMiss(); await say('カエルの こうげきは はずれた…'); await sleep(300);
         // 答えを 見たあとに 同じ ことばを きかない：まものが べつの ふだに もちかえる
         const nw = otherWord([word, orig, ...stageWords, ...reQ]);
         if (nw) {
@@ -2226,6 +2262,7 @@ async function bossFight(words) {
   let hand = shuffle(linked.concat(review && !review.free ? [review] : [], decoys.filter(d => !d.free)));
   if (hand.length < 4) hand = shuffle(hand.concat(words.filter(w => w.free)).slice(0, 4));
   const E = makeFoe(true); E.hp = E.max = Math.round(qs.length * (12 + foeA() * 14) * tf()); foeShow(E);
+  { const nc = !ura && (AREAS[area].th || 0) % 6 === 5 ? [0, 1, 2, 3, 4, 5].filter(t => genLv(t) >= 3).length : 0; if (nc) { fx.cheer = nc; heal(MAXH, nc * 3); sfx('lvup'); await say(`元気に なった 村の みんなが 応援に かけつけた！（${nc}つの 村）<span class="tr">HPが ぜんぶ もどり、MP+${nc * 3}。敵の こうげきを ${nc}回 まもってくれる。</span>`); await sleep(900); } }
   await say(`${esc(E.name)}が あらわれた！　じゅもんの 空欄に 合う カードで こうげきしよう。`);
   for (let qi = 0; qi < qs.length; qi++) {
     const q = qs[qi];
@@ -2241,10 +2278,10 @@ async function bossFight(words) {
         const ok2 = await reorderOnce(q, reorderToks(q)); fx.forget = false;
         if (ok2 === 'flee') { sfx('hop'); await anim(300, p => hero.dx = -p * 60); hero.dx = 0; foe.vis = false; clearOv(); await say('ボスから にげだした…'); await sleep(500); return 'leave'; }
         if (ok2) { ok = true; E.lastOk = true; dailyHit(); combo++; mpTick(); if (!q.free) noteWord(q.w, true); speak(q.s.replace('＿＿', q.a)); const left = qs.length - qi; await heroHit(E, Math.ceil(E.hp / left), false); }
-        else { miss++; combo = 0; if (!q.free) noteWord(q.w, false); sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); if (qs.length - qi > 1) { qs.push(q); later = true; } } // 答えを 見たので、この じゅもんは あとまわし
+        else { miss++; combo = comboAfterMiss(); if (!q.free) noteWord(q.w, false); sfx('miss'); await say(`ちがう じゅんばんだ…　正しくは「${ko(q.s.replace('＿＿', q.a))}」`); await sleep(900); if (qs.length - qi > 1) { qs.push(q); later = true; } } // 答えを 見たので、この じゅもんは あとまわし
       }
       else if (c === 'fight') {
-        const gone = new Set(fx.gone ? shuffle(H.filter(x => !right(x))).slice(0, 2) : []), hint = fx.hint && !fx.forget, glow = fx.glow;
+        const gone = new Set(fx.gone ? shuffle(H.filter(x => !right(x))).slice(0, fx.gone === 3 ? 3 : 2) : []), hint = fx.hint && !fx.forget, glow = fx.glow;
         const hideK = fx.hide ? Math.random() * H.length | 0 : -1; const sec = fx.freeze ? 12 : 25, forgot = fx.forget;
         fx.gone = fx.hint = fx.glow = fx.hide = fx.freeze = fx.forget = false;
         acts.innerHTML = spellHTML(q).replace('</div>', hint ? `<span class="tr">ヒント：${esc(q.t)}</span></div>` : '</div>') + '<div class="hand">' + H.map((c, k) => `<button type="button" class="card${c.opt ? ' opt' : ''}${save.cards[c.w]?.lv === 2 ? ' lv2' : ''}${c.opt || words.includes(c) ? '' : ' old'}${glow && right(c) ? ' glow' : ''}" data-k="${k}"${gone.has(c) ? ' disabled' : ''}><span class="ko">${k === hideK ? '？？？' : esc(c.w)}</span>${c.m && k !== hideK ? `<small>${esc(c.m)}</small>` : ''}</button>`).join('') + '</div>';
@@ -2278,7 +2315,7 @@ async function bossFight(words) {
           const left = qs.length - qi, d = Math.ceil(E.hp / left);
           await heroHit(E, d, save.cards[H[k].w]?.lv === 2);
         } else {
-          miss++; combo = 0; if (!q.free) noteWord(q.w, false); if (k >= 0) btns[k].classList.add('shake'); sfx('miss');
+          miss++; combo = comboAfterMiss(); if (!q.free) noteWord(q.w, false); if (k >= 0) btns[k].classList.add('shake'); sfx('miss');
           const cc = H[k];
           await say(k < 0 ? '時間ぎれ！　こうげきは とどかなかった。' : cc.m ? `${ko(cc.w)}（${esc(cc.m)}）は 合わない…` : `${ko(cc.w)} は 合わない…`);
           await sleep(500);
@@ -2292,7 +2329,7 @@ async function bossFight(words) {
   if (bl && !storyLast) { await say(`<b>${esc(AREAS[area].bossName)}</b>「${bl[1]}」`); await sleep(1100); }
   await foeOut(true);
   me.coins = (me.coins || 0) + E.gold; store(); hud();
-  me.cnt.kill = (me.cnt.kill || 0) + 1;
+  me.cnt.kill = (me.cnt.kill || 0) + 1; if (!ura) await dropMat(E, 'boss');
   await say(`${esc(E.name)}を たおした！　けいけんち ${E.exp}${E.gold ? "・コイン " + E.gold : ""}`); await sleep(400);
   await gainExp(E.exp);
   return true;
@@ -2365,7 +2402,7 @@ async function strongFight(words) {
       }
       qi++;
     } else {
-      miss++; combo = 0; await say('カエルの こうげきは はずれた…'); await sleep(300);
+      miss++; combo = comboAfterMiss(); await say('カエルの こうげきは はずれた…'); await sleep(300);
       // 答えを 見たので、つぎは べつの ことば。まちがえた ことばは 2問 あとに もういちど
       const nw = spare.shift() || otherWord([w, ...words]);
       if (nw) {
@@ -2378,18 +2415,19 @@ async function strongFight(words) {
   }
   foe.twin = null; await foeOut(true);
   const exp = units.reduce((t, u) => t + u.exp, 0), gold = units.reduce((t, u) => t + u.gold, 0);
-  me.coins = (me.coins || 0) + gold; me.cnt.kill = (me.cnt.kill || 0) + units.length; store(); hud();
+  me.coins = (me.coins || 0) + gold; me.cnt.kill = (me.cnt.kill || 0) + units.length; store(); hud(); await dropMat(units[0], 'strong');
   await say(`${esc(nm)}を たおした！　けいけんち ${exp}・コイン ${gold}`); await sleep(400);
   await gainExp(exp);
   return true;
 }
 // フィールドの道中で、手に入れたカードの まものが出る（ふりかえり）
 async function toStage(s) { return startStage(s); }
-async function startStage(s) {
+async function startStage(s) { try { return await startStage0(s); } finally { stageBuff = null; } }
+async function startStage0(s) {
   stage = s; area = areaOf(s); stagePos = Math.max(0, stagesIn(area).indexOf(s)); scene = 'battle'; miss = 0; got = []; fx = {};
   hero.vis = true; hero.dx = 0; hero.dy = 0; foe.vis = false; amb.length = 0; parts.length = 0; acts.innerHTML = ''; clearOv(); hud(); bgm(fieldSong());
   await say(`ステージ ${s + 1}　${esc(AREAS[area].name)}`);
-  await sleep(300);
+  await sleep(300); await eatMeal();
   // そのエリアの 単語ぜんぶから、毎回 ちがう 組み合わせを えらぶ
   stageWords = pickMainWords(s, STAGES[s].length); // メインは 新しい ことば中心（復習は 2問まで）
   const ws = stageWords.slice(); reQ = [];
@@ -2915,7 +2953,7 @@ async function talkNpc(id) {
   }
   await say(`<b>${esc(name)}</b>「${line}」`); await sleep(500);
   const pool = playPool(a);
-  const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[0]), 0);
+  const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[S0]), 0);
   if (!ok) { await say(`<b>${esc(name)}</b>「うーん、ちがうみたい。また 話しかけてね。」`); await buttons(['▶ もどる']); return renderMap(); }
   sfx('card'); ST().talk[a + '-' + id] = 1; store();
   await say(`<b>${esc(name)}</b>「${thanks}」`); await buttons(['▶ もどる']);
@@ -2938,7 +2976,7 @@ const NPCPOS = AREAS.map((_, a) => {
   return out;
 });
 const npcHere = id => !(area === 0 && ROLE[id] && talked(0, id));
-const npcAt = (x, y) => scene === 'town' ? (townF(x, y) || {}).k : Object.keys(NPCPOS[area] || {}).find(id => npcHere(id) && NPCPOS[area][id][0] === x && NPCPOS[area][id][1] === y);
+const npcAt = (x, y) => scene === 'guildin' ? (guildF(x, y) || {}).k : scene === 'town' ? (townF(x, y) || {}).k : Object.keys(NPCPOS[area] || {}).find(id => npcHere(id) && NPCPOS[area][id][0] === x && NPCPOS[area][id][1] === y);
 function drawNpcs(t) {
   for (const [id, [tx, ty]] of Object.entries(NPCPOS[area] || {})) {
     const sp = SPR[id] && SPR[id][0]; if (!sp || !npcHere(id)) continue;
@@ -2967,7 +3005,6 @@ const FOLK_ART = [
   { spr: 't_pocha', nm: 'のんびり 行商人', ev: 'shop', hi: 'ねころんで 電話を している。' },
   { spr: 't_wao', nm: 'ワオキツネザルの 旅人', ev: 'rumor', hi: 'しっぽを ゆらして あたりを 見ている。' },
   { spr: 't_sakana', nm: 'さかな売りの 鳥', ev: 'shop', hi: 'とれたての 魚を もっている。' },
-  { spr: 't_cheeta', nm: 'チーター', ev: 'listen', hi: '耳を ぴんと 立てている。' },
   { spr: 't_hari', nm: 'ハリネズミ', ev: 'lost', hi: 'きょろきょろ なにかを さがしている。' },
   { spr: 't_pug', nm: 'パグ', ev: 'riddle', hi: 'しっぽを ふって まっている。' },
   { spr: 't_pen', nm: 'ものしりペンギン', ev: 'scholar', hi: 'むずかしい かおで 考えごとを している。' },
@@ -3068,7 +3105,7 @@ async function folkTalk(f) {
   const a = area, nm = esc(f.nm);
   msgEl.innerHTML = `<b>${nm}</b>が いる。<span class="tr">${esc(f.hi)}</span>`;
   if ((await buttons(['話しかける', 'やめる'])) !== 0) { sfx('sel'); return renderMap(true); }
-  const pool = playPool(a), w = reviewPick(pool.length ? pool : STAGES[0]);
+  const pool = playPool(a), w = reviewPick(pool.length ? pool : STAGES[S0]);
   let ok = false, gift = '';
   const coin = n => { me.coins = (me.coins || 0) + n; return `コイン +${n}`; };
   if (f.ev === 'riddle') {
@@ -3153,7 +3190,7 @@ async function openColl() {
   const a = area; walkQueue = []; held = null;
   if (collHave(a)) { await say(`からっぽの 宝箱だ。（「${esc(collName(a))}」は もう もっている）`); renderMap(true); return; }
   await say('きらきら ひかる 宝箱だ！　ことばの かぎが かかっている。'); await sleep(400);
-  const pool = playPool(a), w = reviewPick(pool.length ? pool : STAGES[0]);
+  const pool = playPool(a), w = reviewPick(pool.length ? pool : STAGES[S0]);
   const ok = await quizWord(w, w.s && !w.free ? 3 : 1);
   if (!ok) { await say('かぎが あかない…　また ちょうせんしてね。'); await buttons(['マップにもどる']); return renderMap(); }
   me.coll = me.coll || {}; me.coll[a] = 1; const coins = Math.round(40 + effA(a) * 15); me.coins = (me.coins || 0) + coins; me.items.ishi += 1; sfx('win');
@@ -3191,14 +3228,14 @@ async function tutorial(again) {
   scene = 'battle'; hero.vis = true; foe.vis = false; clearOv(); hud(); bgm(fieldSong()); fx = {};
   await cutscene([U('まものは ことばの ふだを 持っている。まものが 出ると すぐ 問題が 出るよ。'), U('正しい 意味を えらぶと こうげき！　まちがえたり 時間ぎれだと、まものに こうげきされる。'), U('問題の 上の バーが のこり時間。上の「時間」ボタンで けすことも できるよ。')]);
   scene = 'battle'; foe.vis = false; clearOv();
-  const r = await encounter(pick(STAGES[0]), 0, 1, true);
+  const r = await encounter(pick(STAGES[S0]), 0, 1, true);
   if (r === false) { hearts = MAXH; mp = MAXM; }
   // 3. そのほか
   await cutscene([U(r === true ? 'やったね！　たおした まものは カードに なるよ。' : 'だいじょうぶ、何度でも ちょうせん できるよ。'),
     U('ボスには、例文の 空欄に 合う カードを 出して たたかう。まものの ことばを おぼえておこう。'),
     U('HPが へると、わたしが MPを つかって じどうで かいふく するよ。まちがえた あとは、なかまが ヒントを くれることも。'),
     U('けいけんちが たまると レベルアップ。村の 店で ぶきや ぼうぐも 買えるよ。'),
-    U('村には 宿屋・店・ずかん・ミッションの けいじばん・せかいの石碑（世界レベル）が あるよ。'),
+    U('村には 宿屋・店・図書館・かじや・ギルドが あるよ。ギルドでは なかまの へんせいや ミッション・おつかいが できるよ。'),
     U('マップで「！」が 出ている 人には 話しかけてね。ストーリーが すすむよ。'),
     U(again ? 'あそびかたは いつでも 村で 見られるよ。' : 'あそびかたは 村で もう一度 見られるよ。さあ、出発だ！')]);
   ST().tut = 1; store();
@@ -3246,7 +3283,7 @@ function pickStageWords(pool, n) {
 function playPool(a = area, minN = 20) {
   const ss = stagesIn(a); let p = ss.filter(s => s <= maxOpen()).flatMap(SW);
   if (p.length < minN) p = ss.flatMap(SW);
-  if (p.length < minN) p = STAGES.slice(0, Math.max(maxOpen() + 1, Math.ceil(minN / PER))).flat();
+  if (p.length < minN) p = STAGES.slice(0, Math.max(maxOpen() + 1, S0 + Math.ceil(minN / PER))).flat();
   return p;
 }
 function reviewPick(pool) {
@@ -3282,27 +3319,37 @@ const TITLES = [
 const curTitle = () => TITLES.find(x => x.id === me.title && x.ok()) || TITLES[0];
 function checkTitles() {
   me.titles = me.titles || {};
-  for (const x of TITLES) if (x.id !== 'new' && x.ok() && !me.titles[x.id]) { me.titles[x.id] = 1; toast(`称号「${x.t}」を 手に入れた！　村の「きがえ」で つけられるよ`); }
+  for (const x of TITLES) if (x.id !== 'new' && x.ok() && !me.titles[x.id]) { me.titles[x.id] = 1; toast(`称号「${x.t}」を 手に入れた！　へやの「きがえ」で つけられるよ`); }
   store();
 }
 function drawAcc(x, top, u) {
-  const a = curTitle().acc; if (!a) return;
+  const co = me.cos && COSTUME.find(c => c.id === me.cos && (me.cos_have || {})[c.id]), a = co ? co.acc : curTitle().acc; if (!a) return;
   const P = (dx, dy, w, h, c) => { cx.fillStyle = c; cx.fillRect(Math.round(x + dx * u), Math.round(top + dy * u), Math.max(1, Math.round(w * u)), Math.max(1, Math.round(h * u))); };
   if (a === 'leaf') { P(0, -5, 1, 3, '#2f6b2a'); P(-3, -7, 4, 2, '#5fd35a'); P(-2, -8, 2, 1, '#8ff08a'); }
   if (a === 'ribbon') { P(-4, -3, 3, 3, '#ff4d6d'); P(1, -3, 3, 3, '#ff4d6d'); P(-1, -2, 2, 2, '#c9184a'); }
   if (a === 'hat') { P(-7, -2, 14, 2, '#d9a441'); P(-4, -6, 8, 4, '#f0c35a'); P(-4, -3, 8, 1, '#c0392b'); }
   if (a === 'band') { P(-6, 1, 12, 2, '#2f6bff'); P(6, 1, 3, 1, '#2f6bff'); P(7, 2, 2, 2, '#2f6bff'); }
   if (a === 'star') { P(-1, -7, 2, 6, '#ffd23f'); P(-3, -5, 6, 2, '#ffd23f'); P(-2, -6, 4, 4, '#ffe680'); }
+  if (a === 'flower') { P(-5, -2, 10, 2, '#5fd35a'); P(-5, -4, 2, 2, '#ff7fa8'); P(-1, -5, 2, 2, '#ffd23f'); P(3, -4, 2, 2, '#ff7fa8'); }
+  if (a === 'acorn') { P(-5, -4, 10, 3, '#8a5228'); P(-4, -5, 8, 1, '#a0612b'); P(-1, -7, 2, 2, '#5f3516'); }
+  if (a === 'lamp') { P(-6, 0, 12, 2, '#444455'); P(-2, -3, 4, 3, '#ffd23f'); P(-1, -2, 2, 1, '#ffffff'); }
+  if (a === 'knit') { P(-5, -4, 10, 4, '#e8505b'); P(-5, -1, 10, 1, '#ffffff'); P(-1, -6, 2, 2, '#ffffff'); }
+  if (a === 'straw') { P(-8, -1, 16, 2, '#e9c46a'); P(-4, -4, 8, 3, '#f4d58d'); P(-4, -2, 8, 1, '#e8505b'); }
+  if (a === 'horn') { P(-6, -5, 2, 4, '#5a3a7a'); P(4, -5, 2, 4, '#5a3a7a'); P(-7, -6, 1, 2, '#8a6aa8'); P(6, -6, 1, 2, '#8a6aa8'); }
   if (a === 'crown') { P(-5, -4, 10, 4, '#ffd23f'); P(-5, -6, 2, 2, '#ffd23f'); P(-1, -7, 2, 3, '#ffd23f'); P(3, -6, 2, 2, '#ffd23f'); P(-1, -3, 2, 2, '#ff4d5e'); }
 }
-async function kigae() {
+async function kigae(inRoom) {
   checkTitles();
   msgEl.innerHTML = `いまの 称号：${esc(curTitle().t)}<span class="tr">称号を えらぶと、カエルの 頭の かざりも かわるよ。</span>`;
   const list = TITLES.map(x => x.ok() ? `${esc(x.t)}${x.id === curTitle().id ? '（いま）' : ''}` : `？？？<small class="lvinfo">${esc(x.need)}</small>`);
-  const k = await buttons(list.concat(['もどる']), 'row lvs');
-  if (k < TITLES.length && TITLES[k].ok()) { me.title = TITLES[k].id; store(); hud(); sfx('card'); await say(`称号を「${esc(TITLES[k].t)}」に した！`); await sleep(600); return kigae(); }
-  if (k < TITLES.length) { sfx('miss'); return kigae(); }
-  return village();
+  const cos = COSTUME.filter(c => (me.cos_have || {})[c.id]);
+  const k0 = await buttons(list.concat(cos.map(c => `衣装：${esc(c.j)}${me.cos === c.id ? '（いま）' : ''}`), cos.length ? ['衣装を はずす'] : [], ['もどる']), 'row lvs');
+  if (k0 >= TITLES.length && k0 < TITLES.length + cos.length) { me.cos = cos[k0 - TITLES.length].id; store(); sfx('card'); await say(`${esc(cos[k0 - TITLES.length].j)}を つけた！`); await sleep(600); return kigae(inRoom); }
+  if (cos.length && k0 === TITLES.length + cos.length) { me.cos = null; store(); sfx('sel'); return kigae(inRoom); }
+  const k = k0 >= TITLES.length ? TITLES.length : k0;
+  if (k < TITLES.length && TITLES[k].ok()) { me.title = TITLES[k].id; me.cos = null; store(); hud(); sfx('card'); await say(`称号を「${esc(TITLES[k].t)}」に した！`); await sleep(600); return kigae(inRoom); }
+  if (k < TITLES.length) { sfx('miss'); return kigae(inRoom); }
+  return inRoom ? myRoom() : village();
 }
 // ---------- ② 宝箱と 隠し道 ----------
 const LORE = [
@@ -3313,7 +3360,7 @@ const LORE = [
   '古い メモ：「サメは 本当は さびしがりや」',
   '古い メモ：「アイアイが さいしょに おぼえた ことばは “ありがとう”」'
 ];
-const chestAt = (x, y) => scene === 'town' ? -1 : (CHESTS[area] || []).findIndex(c => c.x === x && c.y === y);
+const chestAt = (x, y) => scene === 'town' || scene === 'guildin' ? -1 : (CHESTS[area] || []).findIndex(c => c.x === x && c.y === y);
 const chestOpen = (a, i) => !!(me.chest && me.chest[a + '-' + i]);
 async function openChest(i) {
   const a = area, c = CHESTS[a][i]; walkQueue = [];
@@ -3321,7 +3368,7 @@ async function openChest(i) {
   scene = 'map';
   await say(c.hidden ? 'ひみつの 宝箱だ！　ことばの かぎが かかっている。' : '宝箱だ！　ことばの かぎが かかっている。'); await sleep(400);
   const pool = playPool(a);
-  const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[0]), 1);
+  const ok = await quizWord(reviewPick(pool.length ? pool : STAGES[S0]), 1);
   if (!ok) { await say('かぎが あかない…　また ちょうせんしてね。'); await buttons(['マップにもどる']); return renderMap(); }
   me.chest = me.chest || {}; me.chest[a + '-' + i] = 1; sfx('win');
   if (c.hidden) {
@@ -3481,8 +3528,9 @@ async function fishing() {
     else await say('にげられた…');
     await sleep(700);
   }
+  const fx1 = got && genLv(thNow()) >= 2 ? 1 : 0; foodAdd('fish', got + fx1); if (got) addGen(1);
   me.coins = (me.coins || 0) + coins; me.cnt.fish = (me.cnt.fish || 0) + got; store(); hud(); sfx('win');
-  await say(`${got}ひき つれた！　コイン +${coins}　（いちばん 大きいのは ${me.fishBest || 0}cm）`); await buttons(['村にもどる']);
+  await say(`${got}ひき つれた！　食材の 魚 +${got + fx1}${fx1 ? '（元気な 村の おまけ）' : ''}　コイン +${coins}　（いちばん 大きいのは ${me.fishBest || 0}cm）`); await buttons(['村にもどる']);
   hero.dx = 0; return goVil();
 }
 const fishState = { bite: 0 };
@@ -3527,12 +3575,18 @@ async function shuuren() { dojoOn = true; try { return await shuuren0(); } final
 async function shuuren0() {
   scene = 'battle'; area = Math.min(area, AREAS.length - 1); foe.vis = false; foe.max = 0; hero.vis = true; hero.dx = 0; hero.dy = 0; fx = {}; clearOv(); hud(); bgm(fieldSong());
   let n = 0, ok = 0, best = 0, w = null; combo = 0;
-  await say('修練場へ ようこそ！　ことばの 4択を どんどん とこう。<span class="tr">まちがえた ことばは また 出てくるよ。やめるときは「やめる」。</span>'); await sleep(500);
+  save.prev = save.prev || {};
+  let pre = SW(maxOpen()).filter(x => !save.cards[x.w] && !save.prev[x.w]);
+  if (pre.length) { msgEl.innerHTML = `修練場へ ようこそ！<span class="tr">予習：つぎの ステージ（${maxOpen() + 1}）の ことばを 先に 練習できる。予習した ことばの まものは ひるんで 弱くなるよ。</span>`; if (await buttons([`予習する（のこり ${pre.length}語）`, 'ふつうの 練習'], 'row') !== 0) pre = []; }
+  await say(pre.length ? '予習を はじめよう！<span class="tr">正解した ことばは 予習ずみに なる。やめるときは「やめる」。</span>' : '修練場へ ようこそ！　ことばの 4択を どんどん とこう。<span class="tr">まちがえた ことばは また 出てくるよ。やめるときは「やめる」。</span>'); await sleep(500);
   while (true) {
-    w = dojoPick(w);
+    pre = pre.filter(x => !save.prev[x.w]);
+    if (pre.length) w = pick(pre.filter(x => x !== w).length ? pre.filter(x => x !== w) : pre); else w = dojoPick(w);
+    const isPre = pre.includes(w);
     const r = Math.random(), kind = w.s && !w.free && r < .2 ? 3 : me.tts && r < .3 ? 2 : r < .65 ? 0 : 1;
     const mp0 = mp; // 修練場では MPは かいふく しない（宿屋の かわりに ならないように）
-    const res = await quizWord(w, kind); mp = mp0; hud();
+    const res = await quizWord(isPre ? w : w, isPre ? (Math.random() < .5 ? 0 : 1) : kind); mp = mp0; hud();
+    if (isPre && res) { save.prev[w.w] = 1; me.cnt.prev = (me.cnt.prev || 0) + 1; toast(`予習ずみ：${w.w}`); if (!pre.some(x => !save.prev[x.w])) { store(); sfx('win'); await say('予習 かんりょう！　つぎの ステージで まものが ひるむよ。<span class="tr">このあとは ふつうの 練習に なる。</span>'); await sleep(800); } }
     n++; if (res) ok++; best = Math.max(best, combo); store();
     msgEl.innerHTML += `<span class="tr">修練場　${ok} / ${n}問 正解　れんぞく ${combo}（さいこう ${best}）</span>`;
     if (res) { await heroAttack(118); if (combo >= 2) { sfx('card'); comboFx(combo); } await sleep(kind === 3 ? 200 : 400); }
@@ -3562,8 +3616,8 @@ async function cardMatch() {
     };
     draw();
   }));
-  me.cnt.match = (me.cnt.match || 0) + 1; const coins = Math.max(2, 12 - turns); me.coins = (me.coins || 0) + coins; store(); hud(); sfx('win');
-  await say(`ぜんぶ そろった！　${turns}回で クリア。コイン +${coins}`); await buttons(['村にもどる']);
+  me.cnt.match = (me.cnt.match || 0) + 1; const coins = Math.max(2, 12 - turns); me.coins = (me.coins || 0) + coins; foodAdd('veg', 2); addGen(1); store(); hud(); sfx('win');
+  await say(`ぜんぶ そろった！　${turns}回で クリア。コイン +${coins}　やさい +2`); await buttons(['村にもどる']);
   return goVil();
 }
 
@@ -3643,6 +3697,7 @@ function stepTo(nx, ny) {
 // 1マス進む。止まったら（入り口・まもの など）false
 async function moveBy(dx, dy) {
   if (scene === 'town') return townMove(dx, dy);
+  if (scene === 'guildin') return guildMove(dx, dy);
   const nx = pos.x + dx, ny = pos.y + dy;
   if (nx === EAST[0] + 1 && ny === EAST[1]) return changeArea(1);
   if (nx === WEST[0] - 1 && ny === WEST[1]) return changeArea(-1);
@@ -3661,7 +3716,7 @@ async function moveBy(dx, dy) {
 async function changeArea(d) {
   if (d > 0 && !(area < AREAS.length - 1 && areaOf(maxOpen()) > area)) { await say('この先は まだ 行けない。この エリアの ステージを ぜんぶ クリアしよう。'); renderMap(true); return false; }
   if (d > 0 && !talkDone(area)) { await say(`この先へは まだ 行けない。<span class="tr">ストーリー：${esc(CH[area].goal)}</span>`); renderMap(true); return false; }
-  if (d < 0 && area === 0) return false;
+  if (d < 0 && area <= OFF) return false;
   area += d; [pos.x, pos.y] = d > 0 ? WEST : EAST; me.pos = { a: area, x: pos.x, y: pos.y }; store(); sfx('hop'); renderMap(); await storyIntro(); return false;
 }
 // マスに着いたとき
@@ -3713,7 +3768,7 @@ function pathTo(tx, ty) {
 let held = null; // 押しっぱなしの 方向（キー・十字ボタン）
 let chatAlly = null; // マップの上で 話しかけてくる なかま
 let goLock = false; // 村の 施設に 入っている あいだは 歩かない（2回 入るのを ふせぐ）
-const WALK = () => (scene === 'map' || scene === 'town') && !chatAlly && !goLock;
+const WALK = () => (scene === 'map' || scene === 'town' || scene === 'guildin') && !chatAlly && !goLock;
 function holdStart(d) { held = d; if (!walking && WALK()) walkPath([]); }
 function holdEnd(d) { if (!d || (held && held[0] === d[0] && held[1] === d[1])) held = null; }
 async function walkPath(path) {
@@ -3737,7 +3792,7 @@ function goToward(e, first) {
   const p = pathTo(tx, ty); if (p && p.length) { if (first) sfx('sel'); walkPath(p); }
 }
 cv.addEventListener('pointerdown', e => {
-  if ((scene === 'map' || scene === 'town' || scene === 'shopin') && me.st) { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H; const b = stBox(); if (x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2) { e.preventDefault(); showStatus(); return; } }
+  if ((scene === 'map' || scene === 'town' || scene === 'shopin' || scene === 'guildin') && me.st) { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H; const b = stBox(); if (x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2) { e.preventDefault(); showStatus(); return; } }
   if (!WALK() || !$('zukan').hidden) return;
   e.preventDefault(); pressing = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} goToward(e, true);
 });
@@ -3753,13 +3808,13 @@ addEventListener('keyup', e => { const d = KEYDIR[e.key]; if (d) holdEnd(d); });
 addEventListener('blur', () => holdEnd());
 // マップ画面。引数なし＝前にいた場所、focus＝そのステージの入り口、walk='go'＝そこまで歩いてステージへ
 async function goMap(focus, walk = false) {
-  scene = 'map'; foe.vis = false; parts.length = 0; amb.length = 0; clearOv(); bgm('map'); fx = {};
+  scene = 'map'; foe.vis = false; parts.length = 0; amb.length = 0; clearOv(); bgm('map'); fx = {}; if (walk === 'map') guildBack = false;
   // 村に いたなら 村に もどる（マップボタンで 出たときは walk === 'map'）
-  if (focus == null && walk !== 'map' && me.pos && me.pos.v && me.pos.a <= areaOf(maxOpen()) && ST().tut) {
+  if (focus == null && walk !== 'map' && me.pos && me.pos.v && me.pos.a >= OFF && me.pos.a <= areaOf(maxOpen()) && ST().tut) {
     area = me.pos.a; townPos = me.pos.t || null; scene = 'map'; return village();
   }
   if (focus == null) {
-    if (me.pos && me.pos.a <= areaOf(maxOpen())) { area = me.pos.a; pos.x = me.pos.x; pos.y = me.pos.y; }
+    if (me.pos && me.pos.a >= OFF && me.pos.a <= areaOf(maxOpen())) { area = me.pos.a; pos.x = me.pos.x; pos.y = me.pos.y; }
     else { area = areaOf(maxOpen()); [pos.x, pos.y] = VILLAGE; }
   } else {
     const from = walk ? stage : focus; area = areaOf(from); const i = stagesIn(area).indexOf(from); [pos.x, pos.y] = i >= 0 ? SPOTS[i] : VILLAGE;
@@ -3811,17 +3866,18 @@ async function errands() {
     const k = await new Promise(r => { acts.querySelectorAll('.mi button').forEach(b => b.onclick = () => r(+b.dataset.i)); $('mBack').onclick = () => r(-1); $('mBack').focus({ preventScroll: true }); });
     sfx('sel'); if (k < 0) return village();
     const r = save.req.splice(k, 1)[0], coins = Math.round(8 + effA(area) * 4);
-    me.coins = (me.coins || 0) + coins; me.cnt.req = (me.cnt.req || 0) + 1; store(); hud(); sfx('win');
+    me.coins = (me.coins || 0) + coins; me.cnt.req = (me.cnt.req || 0) + 1; addGen(3); store(); hud(); sfx('win');
     await say(`${esc(r.who)}「ありがとう！」　コイン ${coins}`); await gainExp(Math.round(4 + effA(area) * 3)); checkMissions(); fillReq(); await sleep(500);
   }
 }
 async function villageMenu() {
   checkTitles();
   msgEl.innerHTML = `${esc(AREAS[area].name)}の 村。<span class="tr">称号：${esc(curTitle().t)}　コイン ${me.coins || 0}まい　${esc(dailyText())}${(CHESTS[area] || []).some((c, i) => c.hidden && !chestOpen(area, i)) ? '<br>うわさ：この あたりの 木の あいだに すきまが あるらしい…' : ''}</span>`;
-  const list = [['shop', 'もぐらの道具屋'], ['inn', 'いぬの宿屋'], ['zk', 'カワウソのずかん'], ['world', 'せかいの石碑（世界レベル）'], ['mis', 'ミッションの けいじばん'], ['req', 'おつかい（' + (fillReq(), save.req.filter(reqDone).length ? 'わたせる ものが ある！' : save.req.length + 'けん') + '）'], ['kigae', 'きがえ（称号）'], ['room', 'カエルの へや'], ['fish', 'つり（聞き取り）'], ['match', 'カードあわせ'], ['dojo', '修練場（単語の 4択）'], ['tut', 'あそびかた（チュートリアル）']];
+  const list = [['shop', 'もぐらの道具屋'], ['inn', 'いぬの宿屋'], ['zk', 'カワウソの図書館'], ['guild', 'ギルド（なかま・いらい・おつかい）'], ['room', 'カエルの へや'], ['fish', 'つり（聞き取り）'], ['dojo', '修練場（単語の 4択）']];
   if ((window.WQ_STORY || []).length) list.push(['dun', '物語ダンジョン']);
   if (window.WQ_YATAI) list.push(['yat', WQ_YATAI.stall]);
-  if (lastDone()) list.push(['ura', 'かげの塔（うらボス）'], ['hard', `つよさの ほし（${'★'.repeat(me.hard || 0) || 'ふつう'}）`]);
+  list.splice(2, 0, ['smith', 'かじや（素材で 作る）']);
+  if (lastDone()) list.push(['ura', 'かげの塔（うらボス）']);
   list.push(['out', '村の マップに もどる']);
   const i = await buttons(list.map(x => esc(x[1])), 'row town');
   return villageGo(list[i][0]);
@@ -3830,6 +3886,8 @@ async function villageGo(k) {
   if (k === 'shop') return shop(); if (k === 'inn') return inn(); if (k === 'zk') return kawauso();
   if (k === 'world') return pickWorld(); if (k === 'mis') return showMissions(true);
   if (k === 'kigae') return kigae();
+  if (k === 'smith') return smith(); if (k === 'party') return partySwap();
+  if (k === 'guild') { guildPos = null; return guild(); }
   if (k === 'room') return myRoom();
   if (k === 'req') return errands();
   if (k === 'fish') return playGame(fishing, goVil);
@@ -3936,8 +3994,21 @@ async function pickWorld() {
   msgEl.innerHTML = `いまの世界レベルは ${esc(lvName(D))}。<span class="tr">レベルを変えると、まものの ことばと 強さが 変わります。カエルの レベル・そうび・コインは そのまま。</span>`;
   const k = await buttons(IX.map(x => `${esc(lvName(x))}${x.id === D.id ? '（いま）' : ''}`).concat(['もどる']), 'row lvs');
   if (k === IX.length || IX[k].id === D.id) return home();
+  if (!(await chooseCarry(IX[k]))) return pickWorld();
   try { localStorage.setItem('wq_sel', IX[k].lang + '-' + IX[k].id); } catch (e) {}
   bgm(null); msgEl.textContent = 'せかいが かわっていく…'; acts.innerHTML = ''; location.reload();
+}
+// 同じ 言語で 級を かえるとき：世界（エリア・周・ストーリー）を ひきつぐか、はじまりの草原から に するか
+async function chooseCarry(x) {
+  if (x.yataiOnly) return true;
+  const k = 'wq_' + x.lang + '_' + x.id + '_v1', J = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } };
+  const h = J('wq_' + x.lang + '_hero_v1'), sv = J(k), wa = (h && h.wa) || 0, mode = m => { try { localStorage.setItem('wq_mode', JSON.stringify({ k, m })); } catch (e) {} return true; };
+  if (!wa) return mode('carry');
+  const nm = AREAS[wa % 6].name + (wa >= 6 ? ` ${Math.floor(wa / 6) + 1}` : ''), had = sv && sv.cleared && Object.keys(sv.cleared).length;
+  msgEl.innerHTML = `${esc(lvName(x))}に かえるよ。世界は どうする？<span class="tr">カエルの レベル・そうび・コイン・カードは どちらでも そのまま。</span>`;
+  const c = await buttons([`ひきつぐ<small class="lvinfo">世界は いまの「${esc(nm)}」から・ことばは この級の ${had ? 'つづき' : 'はじめ'}から</small>`,
+    `さいしょから<small class="lvinfo">はじまりの草原から（ストーリーも もう一度）・ことばも この級の はじめから</small>`, 'もどる'], 'row lvs');
+  return c === 2 ? false : mode(c === 0 ? 'carry' : 'fresh');
 }
 async function pickLang() {
   const IX = window.WQ_INDEX || [], langs = [...new Set(IX.map(x => x.langName))];
@@ -3963,6 +4034,7 @@ async function pickLang() {
   if (k === lv.length) return pickLang();
   const sel = lv[k].lang + '-' + lv[k].id;
   if (sel === D.lang + '-' + D.id) return title();
+  if (!(last && last.id === lv[k].id) && !(await chooseCarry(lv[k]))) return pickLang();
   try { localStorage.setItem('wq_sel', sel); } catch (e) {}
   bgm(null); msgEl.textContent = 'よみこみ中…'; acts.innerHTML = '';
   location.reload();
@@ -3985,9 +4057,16 @@ async function enterTown(id) {
   return true;
 }
 // お店の 中の 絵（かべ・たな・カウンター・店の人）
-const SHOPIN = { mogura: { wall: '#f6d9a8', wall2: '#efc98c', sign: 'どうぐや', col: '#e8505b' }, inu: { wall: '#cfe6fb', wall2: '#b9d9f5', sign: 'やどや', col: '#4fa3e8' }, kawauso: { wall: '#e6d7f5', wall2: '#d8c3ef', sign: 'ずかん', col: '#9b6fc4' } };
+const SHOPIN = { kajiya: { wall: '#d9c6b0', wall2: '#cbb59c', sign: 'かじや', col: '#e0702a' }, mogura: { wall: '#f6d9a8', wall2: '#efc98c', sign: 'どうぐや', col: '#e8505b' }, inu: { wall: '#cfe6fb', wall2: '#b9d9f5', sign: 'やどや', col: '#4fa3e8' }, kawauso: { wall: '#e6d7f5', wall2: '#d8c3ef', sign: 'としょかん', col: '#9b6fc4' } };
 const bottle = (x, a, b, col, s = 1) => { toonShape(x, P(x => { x.moveTo(a - 1.2 * s, b - 9 * s); x.lineTo(a - 1.2 * s, b - 6.4 * s); x.quadraticCurveTo(a - 4 * s, b - 5 * s, a - 3.6 * s, b - 1.4 * s); x.quadraticCurveTo(a - 3.4 * s, b, a, b); x.quadraticCurveTo(a + 3.4 * s, b, a + 3.6 * s, b - 1.4 * s); x.quadraticCurveTo(a + 4 * s, b - 5 * s, a + 1.2 * s, b - 6.4 * s); x.lineTo(a + 1.2 * s, b - 9 * s); x.closePath(); }), '#eaf6ff', 0, .8); x.fillStyle = col; x.beginPath(); x.ellipse(a, b - 2.6 * s, 3 * s, 2.2 * s, 0, 0, 7); x.fill(); toonShape(x, rrP(a - 1.4 * s, b - 10.6 * s, 2.8 * s, 2 * s, .5), '#b5814a', 0, .6); LINE(x, '#ffffffdd', .7 * s, a - 2 * s, b - 4.6 * s, a - 2.4 * s, b - 2.6 * s); };
-const books = (x, X, Y, w, h, R) => { let a = X; while (a < X + w - 3) { const bw = 3 + R() * 3, bh = h * (.68 + R() * .3), col = ['#e8505b', '#4fa3e8', '#ffd23f', '#6ab04c', '#9b6fc4', '#ff9f43', '#f2ead8'][R() * 7 | 0]; if (a + bw > X + w) break; toonShape(x, rrP(a, Y + h - bh, bw, bh, .5), col, 0, .6); x.fillStyle = '#ffffff99'; x.fillRect(a + .7, Y + h - bh + 2, bw - 1.4, .8); x.fillRect(a + .7, Y + h - 3, bw - 1.4, .6); a += bw + .3; } };
+const books = (x, X, Y, w, h, R) => { let a = X; while (a < X + w - 3) { const bw = 3 + R() * 3, bh = h * (.68 + R() * .3), col = ['#e8505b', '#4fa3e8', '#ffd23f', '#6ab04c', '#9b6fc4', '#ff9f43', '#f2ead8', '#8a5a3a', '#2f6b5a'][R() * 9 | 0]; if (a + bw > X + w) break; const top = Y + h - bh;
+  toonShape(x, rrP(a, top, bw, bh, .5), col, 0, .6);
+  const gr = x.createLinearGradient(a, 0, a + bw, 0); gr.addColorStop(0, '#ffffff40'); gr.addColorStop(.35, '#ffffff00'); gr.addColorStop(1, '#2b1d3a44'); x.fillStyle = gr; x.fillRect(a + .3, top + .3, bw - .6, bh - .6);
+  const gold = R() < .5, bandC = gold ? '#e8c560' : '#ffffffaa'; x.fillStyle = bandC; x.fillRect(a + .5, top + 1.6, bw - 1, .55); x.fillRect(a + .5, top + 2.6, bw - 1, .3); x.fillRect(a + .5, Y + h - 2.6, bw - 1, .55);
+  if (bw > 4 && bh > 8) { x.fillStyle = R() < .5 ? '#f7ecd0' : shade(col, -40); x.fillRect(a + 1, top + bh * .38, bw - 2, bh * .22); x.fillStyle = gold ? '#c9a03b' : '#2b1d3a55'; for (let k = 0; k < 2; k++) x.fillRect(a + 1.5, top + bh * .43 + k * 1.4, bw - 3, .35); }
+  for (let k = 0; k < 3; k++) DOT(x, a + R() * bw, top + R() * bh, .22, '#ffffff55');
+  LINE(x, shade(col, -60), .25, a + bw - .4, top + .8, a + bw - .4, Y + h - .8);
+  a += bw + .3; } };
 const wallLamp = (x, a, b) => { GLOW(x, a, b, 30, '#ffe08a', '88'); toonShape(x, rrP(a - 1, b + 4, 2, 6, .5), '#7a6a50', 0, .6); toonShape(x, POLY(a - 3, b + 4, a - 4, b - 3, a + 4, b - 3, a + 3, b + 4), '#fff1b8', 0, .8); };
 const _shopBg = {};
 function shopBg(id) {
@@ -4000,6 +4079,7 @@ function shopBg(id) {
   // ゆか・じゅうたん
   planks(x, 0, 108, W, H - 108, 12, '#c4935a', R, 58); LINE(x, INK, LW, 0, 108, W, 108); x.fillStyle = VGRAD(x, 108, 122, ['#2b1d3a44', '#2b1d3a00']); x.fillRect(0, 108, W, 14);
   toonShape(x, P(x => x.ellipse(160, 162, 92, 14, 0, 0, 7)), S.col, 0, 1); for (const [k, col] of [[.9, '#ffffff'], [.84, S.col], [.5, '#fff3cf'], [.44, S.col]]) ELL(x, 160, 162, 92 * k, 14 * k, col); for (let i = 0; i < 26; i++) { const q = i / 26 * 6.283; DOT(x, 160 + Math.cos(q) * 62, 162 + Math.sin(q) * 9.4, .9, '#fff3cf'); }
+  texRoomBase(x, id, R);
   // かんばん
   LINE(x, INK, 1, W / 2 - 26, 6, W / 2 - 26, 12); LINE(x, INK, 1, W / 2 + 26, 6, W / 2 + 26, 12); toonShape(x, rrP(W / 2 - 36, 10, 72, 19, 5), '#a0612b', 1.2); toonShape(x, rrP(W / 2 - 33, 12.4, 66, 14.2, 4), S.col, 0, .8); x.fillStyle = '#ffffff44'; x.fillRect(W / 2 - 29, 13.6, 58, 1.4); x.fillStyle = '#fff'; x.font = '800 11px "M PLUS Rounded 1c", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(S.sign, W / 2, 20);
   wallLamp(x, 100, 40); wallLamp(x, 220, 40);
@@ -4010,6 +4090,42 @@ function shopBg(id) {
     LINE(x, INK, 3, 88, 78, 88, 54); LINE(x, '#dfe6f2', 1.9, 88, 74, 88, 55); LINE(x, '#b07a2c', 2.2, 84.6, 75, 91.4, 75); toonShape(x, P(x => { x.moveTo(226, 56); x.lineTo(240, 56); x.quadraticCurveTo(241, 70, 233, 76); x.quadraticCurveTo(225, 70, 226, 56); x.closePath(); }), '#4fa3e8', 0, 1); LINE(x, '#ffd23f', 1.6, 233, 58, 233, 73); LINE(x, '#ffd23f', 1.6, 228, 63, 238.4, 63);
     toonShape(x, rrP(272, 112, 26, 24, 2), '#b5713a', 1.2); for (const v of [118, 130]) LINE(x, '#5a5566', 1.4, 272.6, v, 297.4, v); for (const [u, col] of [[278, '#ff5a4d'], [285, '#ffb03b'], [292, '#ff5a4d']]) toonShape(x, circleP(u, 111, 4), col, 0, .8);
     toonShape(x, P(x => { x.moveTo(12, 134); x.quadraticCurveTo(6, 118, 16, 114); x.lineTo(26, 114); x.quadraticCurveTo(36, 118, 30, 134); x.closePath(); }), '#d9b98a', 1, 1); LINE(x, '#8a5228', 1, 15, 114.6, 27, 114.6);
+  } else if (id === 'kajiya') {
+    // 左：石の かまど（火が ゆれるのは drawShopIn で）
+    toonShape(x, rrP(12, 30, 70, 78, 4), '#8a8296', 1.4); for (let r = 0; r < 7; r++) for (let k = 0; k < 5; k++) { const u = 14 + k * 14 + (r % 2) * 7, v = 32 + r * 11; if (u < 78) toonShape(x, rrP(u, v, 12.5, 9.6, 2), shade('#a49cb0', (R() * 30 | 0) - 15), 0, .5); }
+    toonShape(x, P(x => { x.moveTo(26, 108); x.lineTo(26, 80); x.quadraticCurveTo(47, 58, 68, 80); x.lineTo(68, 108); x.closePath(); }), '#2b1d2a', 1); toonShape(x, rrP(30, 14, 30, 18, 1.5), '#8a8296', 1); LINE(x, '#6e6880', .8, 30, 22, 60, 22);
+    // 右：かべの 道具（ハンマー・やっとこ）と 剣の たな
+    for (const [u, rot] of [[232, -.2], [252, .15]]) { x.save(); x.translate(u, 40); x.rotate(rot); toonShape(x, rrP(-1.4, 0, 2.8, 26, .8), '#8a5228', 0, .8); toonShape(x, rrP(-6, -4, 12, 7, 1.5), '#6e6880', .6, .9); x.restore(); }
+    LINE(x, INK, 2.6, 272, 34, 280, 66); LINE(x, '#8a8fa8', 1.4, 272, 34, 280, 66); LINE(x, INK, 2.6, 284, 34, 276, 66); LINE(x, '#8a8fa8', 1.4, 284, 34, 276, 66); DOT(x, 278, 50, 1.6, '#5f5870');
+    toonShape(x, rrP(226, 74, 74, 5, 1), '#8a5228', .8); for (let k = 0; k < 5; k++) { const u = 234 + k * 14; LINE(x, INK, 2.8, u, 100, u, 70); LINE(x, ['#dfe6f2', '#ffd23f', '#9fe8ff', '#dfe6f2', '#ff9a9f'][k], 1.6, u, 98, u, 71); LINE(x, '#8a5228', 2.2, u - 3.4, 92, u + 3.4, 92); }
+    // ゆかの 大きな かなとこ・みずおけ
+    toonShape(x, P(x => { x.moveTo(250, 124); x.lineTo(290, 124); x.lineTo(290, 130); x.lineTo(262, 130); x.quadraticCurveTo(252, 129, 250, 124); x.closePath(); }), '#6e6880', 1); toonShape(x, rrP(262, 130, 18, 10, 1), '#5f5870', .8); toonShape(x, rrP(256, 140, 30, 5, 1.5), '#4f4a60', .8); LINE(x, '#ffffffaa', .6, 253, 125, 289, 125);
+    toonShape(x, rrP(14, 122, 28, 20, 3), '#a0612b', 1); ELL(x, 28, 123, 12, 3, '#5fb8f0'); for (const v of [128, 136]) LINE(x, '#5a5566', 1.2, 14.6, v, 41.4, v);
+    // ── かきこみ ──
+    // かまどの すす・えんとつの パイプ・ふいご
+    GLOW(x, 47, 30, 30, '#2b1d2a', '44'); toonShape(x, rrP(38, 7, 18, 9, 1), '#6e6880', .8); for (const v of [9.5, 13]) LINE(x, '#4f4a60', .6, 38.5, v, 55.5, v);
+    for (let i = 0; i < 10; i++) DOT(x, 30 + R() * 34, 60 + R() * 14, .5 + R() * .7, '#4f4a6088');
+    toonShape(x, P(x => { x.moveTo(84, 100); x.quadraticCurveTo(80, 92, 88, 88); x.lineTo(100, 92); x.lineTo(100, 100); x.closePath(); }), '#a0612b', .8); for (const a of [86, 90, 94]) LINE(x, '#6b3c18', .5, a, 90, a + 1, 99); LINE(x, '#8a5228', 1.6, 100, 96, 106, 96); toonShape(x, rrP(80, 86, 4, 3, .6), '#8a8fa8', 0, .6);
+    // かべの まるい たて 2つ
+    for (const [u, c1, c2] of [[106, '#c94a4a', '#ffd23f'], [206, '#3f6fb0', '#e8e8f0']]) { toonShape(x, circleP(u, 60, 10), '#8a8fa8', 1); toonShape(x, circleP(u, 60, 8), c1, 0, .7); toonShape(x, P(x => { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 1.8 : 4.4; x.lineTo(u + Math.cos(a) * r, 60 + Math.sin(a) * r); } x.closePath(); }), c2, 0, .5); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; DOT(x, u + Math.cos(a) * 9, 60 + Math.sin(a) * 9, .7, '#dfe6f2'); } LINE(x, '#ffffffaa', .7, u - 5, 54, u - 2, 52); }
+    // ていてつ（かべの くぎに 3つ）
+    for (let k = 0; k < 3; k++) { const u = 94 + k * 9, v = 80; DOT(x, u, v - 4, .8, INK); toonShape(x, P(x => { x.arc(u, v, 3.4, Math.PI * .15, Math.PI * .85, true); x.arc(u, v, 1.8, Math.PI * .85, Math.PI * .15); x.closePath(); }), '#9a9aab', 0, .5); }
+    for (let k = 0; k < 3; k++) { const u = 196 + k * 9; LINE(x, '#6e6880', .8, u, 76, u, 86); toonShape(x, rrP(u - 2.2, 84, 4.4, 5, 1), ['#c98a3c', '#8a8fa8', '#b8604a'][k], 0, .5); }
+    // はりから つるした くさりと かぎ
+    for (let v = 8; v < 30; v += 2.6) toonShape(x, P(x => x.ellipse(122, v, 1.2, 1.6, 0, 0, 7)), '#8a8fa8', 0, .4); LINE(x, INK, 1.6, 122, 30, 122, 34); toonShape(x, P(x => { x.arc(122, 37, 3, -Math.PI / 2, Math.PI * .9); }), 'transparent', 0, .9);
+    for (let v = 8; v < 24; v += 2.6) toonShape(x, P(x => x.ellipse(198, v, 1.2, 1.6, 0, 0, 7)), '#8a8fa8', 0, .4); toonShape(x, rrP(193, 24, 10, 8, 1.2), '#5f5870', .6); GLOW(x, 198, 30, 8, '#ffb347', '77'); DOT(x, 198, 29, 1.6, '#ffe08a');
+    // 道具の いたかべ（やすり・のこぎり・ものさし）
+    toonShape(x, rrP(292, 30, 24, 40, 1), '#c48a52', .8); for (let i = 0; i < 12; i++) DOT(x, 295 + (i % 4) * 6, 34 + (i / 4 | 0) * 12, .5, '#7a4a20');
+    LINE(x, INK, 2, 297, 36, 297, 62); LINE(x, '#b0b0c0', 1.1, 297, 36, 297, 60); toonShape(x, rrP(295.6, 58, 2.8, 6, .6), '#8a5228', 0, .5);
+    toonShape(x, POLY(302, 36, 308, 36, 308, 58, 302, 52), '#cfd6e0', 0, .7); for (let v = 38; v < 54; v += 2) LINE(x, '#8a8fa8', .4, 302, v, 303.2, v + .8); toonShape(x, rrP(302, 58, 6, 5, 1), '#a0612b', 0, .5);
+    toonShape(x, rrP(310, 34, 3.4, 30, .5), '#ffd23f', 0, .6); for (let v = 36; v < 62; v += 3) LINE(x, INK, .4, 310, v, 311.6, v);
+    // かべの 注文メモ
+    for (const [u, v, r, c] of [[136, 44, -.1, '#fffaf0'], [176, 46, .08, '#fff3b0']]) { x.save(); x.translate(u, v); x.rotate(r); toonShape(x, rrP(-6, -7, 12, 14, .6), c, .5, .7); for (let k = 0; k < 4; k++) LINE(x, '#a89a80', .5, -4, -3 + k * 3, 4 - (k % 2) * 2, -3 + k * 3); DOT(x, 0, -6, .9, '#e8505b'); x.restore(); }
+    // ゆか：炭の おけ・といし・てつの インゴット・素材の はこ
+    toonShape(x, rrP(50, 120, 20, 14, 2), '#6e6880', 1); for (let k = 0; k < 7; k++) DOT(x, 53 + R() * 14, 120 + R() * 2, 1.6 + R(), k % 3 ? '#2b2b33' : '#4a4a55'); DOT(x, 61, 119, 1, '#ff7a2a'); LINE(x, '#8a8fa8', .8, 50.6, 126, 69.4, 126);
+    toonShape(x, rrP(298, 136, 4, 10, .6), '#8a5228', .5); toonShape(x, rrP(310, 136, 4, 10, .6), '#8a5228', .5); toonShape(x, circleP(306, 126, 10), '#b0a6bd', 1); toonShape(x, circleP(306, 126, 7), '#c3bccb', 0, .6); DOT(x, 306, 126, 1.6, '#6e6880'); LINE(x, '#ffffff88', .6, 300, 120, 303, 118); LINE(x, '#8a5228', 1.4, 306, 126, 316, 118);
+    for (const [u, v] of [[240, 152], [250, 152], [245, 147.5]]) { toonShape(x, POLY(u - 5, v + 4, u + 5, v + 4, u + 3.6, v, u - 3.6, v), '#a8a8b8', .4, .6); LINE(x, '#ffffffaa', .4, u - 3, v + .8, u + 3, v + .8); }
+    toonShape(x, rrP(286, 150, 28, 18, 1.5), '#c48a52', 1); for (const v of [156, 162]) LINE(x, '#8a5228', .6, 286.6, v, 313.4, v); for (let k = 0; k < 6; k++) { const u = 290 + k * 4; GLOW(x, u, 149, 4, MATS[k].c, '88'); toonShape(x, POLY(u - 1.6, 151, u, 145.6 - (k % 2) * 1.5, u + 1.6, 151), MATS[k].c, 0, .4); }
   } else if (id === 'inu') {
     // まど
     toonShape(x, rrP(238, 26, 46, 40, 2), '#a0612b', 1.2); x.fillStyle = VGRAD(x, 30, 62, ['#24345f', '#4f6fa8']); x.fillRect(241, 29, 40, 34); DOT(x, 271, 38, 4, '#fff3b0'); for (let i = 0; i < 12; i++) DOT(x, 243 + R() * 36, 31 + R() * 18, .5, '#fff'); x.fillStyle = '#1d3a4a'; x.beginPath(); x.moveTo(241, 63); for (let u = 241; u <= 281; u += 4) x.lineTo(u, 56 - R() * 4); x.lineTo(281, 63); x.fill(); LINE(x, '#a0612b', 1.6, 261, 29, 261, 63); LINE(x, '#a0612b', 1.6, 241, 46, 281, 46);
@@ -4017,21 +4133,62 @@ function shopBg(id) {
     // ベッド
     toonShape(x, rrP(14, 42, 5, 50, 2), '#a0612b', 1); toonShape(x, rrP(92, 58, 5, 34, 2), '#a0612b', 1); toonShape(x, rrP(17, 48, 6, 30, 1), '#c48a52', 0, .8); toonShape(x, rrP(18, 72, 76, 14, 2), '#8a5228', .8); toonShape(x, rrP(19, 62, 75, 14, 4), '#fffaf0', 0, 1); toonShape(x, rrP(22, 55, 20, 11, 5), '#fff', 0, .9); LINE(x, '#cfd6e6', .7, 26, 60, 34, 61);
     const q = rrP(42, 59, 53, 18, 4); toonShape(x, q, '#7fb8ee', 0, 1); x.save(); q(x); x.clip(); for (let u = 0; u < 7; u++) for (let v = 0; v < 3; v++) { x.fillStyle = [['#9fd0ff', '#fff3cf'], ['#ffb3c1', '#7fb8ee']][(u + v) % 2][u % 2]; x.fillRect(48 + u * 8, 60 + v * 6.4, 7.4, 5.8); } x.restore();
+    woodGrain(x, 14, 42, 5, 50, '#a0612b', R, 2.5, true); woodGrain(x, 92, 58, 5, 34, '#a0612b', R, 2.5, true); woodGrain(x, 17, 48, 6, 30, '#c48a52', R, 2.5, true); woodGrain(x, 18, 76, 76, 10, '#8a5228', R, 1.6); DOT(x, 16.5, 44, 1.2, '#c9a03b'); DOT(x, 94.5, 60, 1.2, '#c9a03b');
+    x.save(); rrP(19, 62, 75, 14, 4)(x); x.clip(); for (let u = 19; u < 94; u += 1.1) LINE(x, '#d8dce8', .18, u, 62, u, 76); for (let v = 62; v < 76; v += 1.1) LINE(x, '#d8dce8', .18, 19, v, 94, v); x.restore();
+    x.save(); rrP(22, 55, 20, 11, 5)(x); x.clip(); for (let u = 22; u < 42; u += 1.1) LINE(x, '#e0e4ee', .18, u, 55, u, 66); x.fillStyle = VGRAD(x, 55, 66, ['#ffffff00', '#c9d0e244']); x.fillRect(22, 55, 20, 11); x.restore(); for (const [u0, v0, u1, v1] of [[24, 63, 30, 62], [36, 57, 39, 60], [23, 58, 26, 57]]) LINE(x, '#c9d0e2', .5, u0, v0, u1, v1);
+    for (const [u0, v0, c1, c2, u1, v1] of [[20, 70, 26, 67, 33, 71], [28, 74, 32, 72, 38, 74]]) { x.strokeStyle = '#d0d6e6'; x.lineWidth = .5; x.beginPath(); x.moveTo(u0, v0); x.quadraticCurveTo(c1, c2, u1, v1); x.stroke(); }
+    x.save(); q(x); x.clip(); for (let i = 0; i < 260; i++) DOT(x, 42 + R() * 53, 59 + R() * 18, .22, R() < .5 ? '#ffffff55' : '#2b1d3a18'); x.setLineDash([.8, .7]); x.strokeStyle = '#ffffffcc'; x.lineWidth = .3; for (let u = 0; u < 8; u++) { x.beginPath(); x.moveTo(47.7 + u * 8, 59); x.lineTo(47.7 + u * 8, 77); x.stroke(); } for (let v = 0; v < 4; v++) { x.beginPath(); x.moveTo(42, 59.7 + v * 6.4); x.lineTo(95, 59.7 + v * 6.4); x.stroke(); } x.setLineDash([]); x.fillStyle = VGRAD(x, 59, 77, ['#ffffff33', '#ffffff00', '#2b1d3a30']); x.fillRect(42, 59, 53, 18); x.restore();
+    for (let k = 0; k < 9; k++) { const u = 44 + k * 6; LINE(x, '#7fb8ee', .6, u, 77, u + .4, 79.4); }
     // 絵・かぎ かけ
     toonShape(x, rrP(34, 18, 34, 22, 1.5), '#c9a03b', .8); x.fillStyle = '#bfe6ff'; x.fillRect(37, 21, 28, 16); x.save(); x.beginPath(); x.rect(37, 21, 28, 16); x.clip(); ELL(x, 46, 38, 13, 7, '#6ab04c'); ELL(x, 60, 39, 10, 7, '#4f9a3c'); x.restore(); x.fillStyle = '#6ab04c'; x.fillRect(37, 34, 28, 3); DOT(x, 60, 25, 2.4, '#ffd23f'); x.strokeStyle = '#c9a03b'; x.lineWidth = 2.4; x.strokeRect(36, 20, 30, 18);
     toonShape(x, rrP(108, 48, 24, 20, 1.5), '#b5814a', .8); for (let i = 0; i < 6; i++) { const u = 113 + i % 3 * 7, v = 52 + (i / 3 | 0) * 8; DOT(x, u, v, .8, INK); if (i !== 4) { x.strokeStyle = '#ffd23f'; x.lineWidth = .9; x.beginPath(); x.arc(u, v + 2, 1.2, 0, 7); x.stroke(); LINE(x, '#ffd23f', .9, u, v + 3.2, u, v + 6, u + 1.2, v + 6); } }
     toonShape(x, POLY(286, 122, 306, 122, 303, 142, 289, 142), '#d9774a', 1); for (const [ex, ey] of [[-13, -12], [-7, -20], [0, -24], [7, -20], [12, -11]]) { toonShape(x, P(x => { x.moveTo(296, 122); x.quadraticCurveTo(296 + ex * .2, 122 + ey, 296 + ex, 122 + ey); x.quadraticCurveTo(296 + ex, 122 + ey * .4, 296, 122); }), '#4fa85a', 0, .8); }
   } else {
-    for (const sx of [10, 246]) { toonShape(x, rrP(sx, 20, 64, 68, 2), '#7a4a26', 1.2); x.fillStyle = '#4f2e14'; x.fillRect(sx + 3, 23, 58, 62); for (let r = 0; r < 4; r++) { books(x, sx + 4, 23 + r * 15.6, r === 2 ? 34 : 56, 13, R); toonShape(x, rrP(sx + 2, 36 + r * 15.6, 60, 2.2, .4), '#a8743f', 0, .6); } toonShape(x, circleP(sx + 50, 61, 4.4), '#5fb8f0', 0, .8); ELL(x, sx + 49, 60, 2, 1.4, '#6ab04c'); ELL(x, sx + 52, 63, 1.4, 1, '#6ab04c'); }
-    // はしご・標本・地図
-    LINE(x, INK, 2.8, 76, 108, 68, 24); LINE(x, '#c9935a', 1.6, 76, 108, 68, 24); LINE(x, INK, 2.8, 88, 108, 78, 24); LINE(x, '#c9935a', 1.6, 88, 108, 78, 24); for (let i = 0; i < 8; i++) LINE(x, '#c9935a', 1.8, 69.5 + i * .95, 34 + i * 9.4, 80 + i * 1.15, 34 + i * 9.4);
-    toonShape(x, rrP(108, 44, 34, 24, 1), '#f7e7c0', .8); x.strokeStyle = '#a8743f'; x.lineWidth = .7; x.setLineDash([2, 1.4]); x.beginPath(); x.moveTo(113, 62); x.quadraticCurveTo(120, 48, 127, 58); x.quadraticCurveTo(132, 64, 137, 50); x.stroke(); x.setLineDash([]); LINE(x, '#e8505b', 1, 135, 48, 139, 52); LINE(x, '#e8505b', 1, 139, 48, 135, 52); ELL(x, 118, 52, 4, 2.4, '#8fc98a'); ELL(x, 129, 63, 5, 2, '#8fc98a');
-    for (let i = 0; i < 3; i++) { const u = 180 + i * 13; toonShape(x, rrP(u, 46, 11, 14, 1), '#fffaf0', .6, .8); for (const m of [-1, 1]) ELL(x, u + 5.5 + m * 2.2, 52, 2.2, 3, ['#ff9f43', '#4fa3e8', '#9b6fc4'][i], m * .5); LINE(x, INK, .8, u + 5.5, 49.6, u + 5.5, 55); }
-    for (const [u, n] of [[20, 5], [288, 4]]) for (let i = 0; i < n; i++) { const w = 22 - i * 1.6, o = (R() - .5) * 4; toonShape(x, rrP(u - w / 2 + o, 130 - i * 4.6, w, 4.6, .8), ['#e8505b', '#4fa3e8', '#6ab04c', '#ffd23f', '#9b6fc4'][i], 0, .8); x.fillStyle = '#fff'; x.fillRect(u + w / 2 + o - 3, 131 - i * 4.6, 2.6, 2.6); }
+    // 図書館：左右に 天じょうまでの 本だな、まんなかに 高い まど
+    for (const [sx, sw] of [[4, 92], [224, 92]]) {
+      toonShape(x, rrP(sx, 12, sw, 96, 1.5), '#7a4a26', 1.4); x.fillStyle = '#3f2410'; x.fillRect(sx + 3, 17, sw - 6, 88);
+      toonShape(x, rrP(sx - 2, 9, sw + 4, 6, 1), '#8a5228', 1); woodGrain(x, sx - 2, 9, sw + 4, 6, '#8a5228', R, 2);
+      for (let r = 0; r < 5; r++) {
+        const y0 = 17 + r * 17.6;
+        x.fillStyle = VGRAD(x, y0, y0 + 15, ['#1e1008', '#3f2410']); x.fillRect(sx + 3, y0, sw - 6, 15);
+        if (r === 2 && sx < 100) { books(x, sx + 4, y0 + 1, 40, 14, R); toonShape(x, circleP(sx + 60, y0 + 9, 5.4), '#4fa3e8', .6, .8); ELL(x, sx + 58, y0 + 8, 2.4, 3, '#6ab04c'); ELL(x, sx + 63, y0 + 11, 1.6, 1.2, '#6ab04c'); LINE(x, '#c9a03b', .8, sx + 54, y0 + 9, sx + 66, y0 + 9); toonShape(x, rrP(sx + 57, y0 + 14, 6, 1.6, .4), '#c9a03b', 0, .5); books(x, sx + 70, y0 + 1, sw - 76, 14, R); }
+        else if (r === 1 && sx > 100) { books(x, sx + 4, y0 + 1, 30, 14, R); for (let k = 0; k < 4; k++) toonShape(x, rrP(sx + 36, y0 + 11.6 - k * 2.6, 16 - k, 2.6, .5), ['#e8505b', '#f2ead8', '#4fa3e8', '#6ab04c'][k], 0, .5); books(x, sx + 56, y0 + 1, sw - 62, 14, R); }
+        else if (r === 3 && sx > 100) { books(x, sx + 4, y0 + 1, 50, 14, R); toonShape(x, rrP(sx + 60, y0 + 6, 11, 9, 1), '#fffaf0', .5, .7); ELL(x, sx + 65.5, y0 + 10, 3, 2.2, '#9bd6a8'); LINE(x, INK, .5, sx + 60, y0 + 6, sx + 71, y0 + 6); books(x, sx + 74, y0 + 1, sw - 80, 14, R); }
+        else books(x, sx + 4, y0 + 1, sw - 8, 14, R);
+        toonShape(x, rrP(sx + 1, y0 + 15, sw - 2, 2.6, .4), '#a0612b', 0, .6); woodGrain(x, sx + 1, y0 + 15, sw - 2, 2.6, '#a0612b', R, 2);
+      }
+      woodGrain(x, sx, 12, 3, 96, '#7a4a26', R, 2, true); woodGrain(x, sx + sw - 3, 12, 3, 96, '#7a4a26', R, 2, true);
+      // ぶらさがる 本の 名ふだ
+      for (let k = 0; k < 3; k++) { const u = sx + 14 + k * (sw - 28) / 2; toonShape(x, rrP(u - 5, 104, 10, 4, .6), '#f2e2b8', 0, .5); LINE(x, '#8a6a40', .4, u - 3, 106, u + 3, 106); }
+    }
+    // スライドする はしご（左の たな）
+    LINE(x, '#6b3c18', 1, 8, 11, 96, 11); for (const u of [74, 90]) { LINE(x, INK, 2.8, u + 6, 12, u, 108); LINE(x, '#c9935a', 1.6, u + 6, 12, u, 108); } for (let i = 0; i < 9; i++) { const v = 20 + i * 10, o = (v - 12) / 96 * 6; LINE(x, INK, 2.4, 80 - o, v, 96 - o, v); LINE(x, '#c9935a', 1.4, 80 - o, v, 96 - o, v); } DOT(x, 80, 12, 1.4, '#c9a03b'); DOT(x, 96, 12, 1.4, '#c9a03b');
+    // 高い まど 2つ（光の すじ）
+    for (const u of [108, 194]) {
+      toonShape(x, P(x => { x.moveTo(u, 84); x.lineTo(u, 40); x.arc(u + 9, 40, 9, Math.PI, 0); x.lineTo(u + 18, 84); x.closePath(); }), '#8a5228', 1.2);
+      x.save(); P(x => { x.moveTo(u + 2, 82); x.lineTo(u + 2, 40); x.arc(u + 9, 40, 7, Math.PI, 0); x.lineTo(u + 16, 82); x.closePath(); })(x); x.clip(); x.fillStyle = VGRAD(x, 30, 82, ['#bfe6ff', '#fff6d8']); x.fillRect(u, 30, 18, 54); ELL(x, u + 12, 70, 10, 5, '#a8d88a'); x.restore();
+      LINE(x, '#8a5228', 1.2, u + 9, 33, u + 9, 82); LINE(x, '#8a5228', 1.2, u + 2, 58, u + 16, 58); toonShape(x, rrP(u - 2, 82, 22, 3, .8), '#a0612b', 0, .7);
+      x.fillStyle = '#fff6d81c'; x.beginPath(); x.moveTo(u + 2, 82); x.lineTo(u + 16, 82); x.lineTo(u + 34, 108); x.lineTo(u + 4, 108); x.closePath(); x.fill();
+    }
+    // かべの 「しずかに」の かんばん（文字の かわりに 口に 指の マーク）と とけい
+    toonShape(x, rrP(134, 34, 14, 10, 1.5), '#f2e2b8', .6, .7); DOT(x, 141, 39, 2.6, '#ffd6a5'); LINE(x, INK, .6, 139.6, 39.6, 142.4, 39.6); LINE(x, '#e8a070', 1, 141, 36, 141, 41);
+    toonShape(x, circleP(178, 40, 7), '#a0612b', .8); toonShape(x, circleP(178, 40, 5.4), '#fffaf0', 0, .6); LINE(x, INK, .7, 178, 40, 178, 36.4); LINE(x, INK, .7, 178, 40, 180.6, 41);
+    // 手前：地球ぎ（左）と 読書づくえ（右）
+    toonShape(x, rrP(14, 146, 14, 3, 1), '#8a5228', .6); LINE(x, '#8a5228', 1.6, 21, 146, 21, 136); toonShape(x, circleP(21, 128, 9), '#4fa3e8', 1); for (const [u, v, rx, ry] of [[18, 124, 4, 3], [25, 131, 3, 2.4], [16, 132, 2, 1.6]]) ELL(x, u, v, rx, ry, '#6ab04c'); x.strokeStyle = '#c9a03b'; x.lineWidth = 1; x.beginPath(); x.arc(21, 128, 11, -1.9, 1.9, true); x.stroke(); LINE(x, '#ffffff88', .6, 16, 122, 19, 120);
+    toonShape(x, rrP(268, 118, 48, 5, 1.2), '#a0612b', 1); woodGrain(x, 268, 118, 48, 5, '#a0612b', R, 2); for (const u of [272, 308]) { toonShape(x, rrP(u, 123, 4, 22, .8), '#8a5228', .6); woodGrain(x, u, 123, 4, 22, '#8a5228', R, 2, true); }
+    toonShape(x, P(x => { x.moveTo(278, 118); x.quadraticCurveTo(284, 114, 290, 117); x.quadraticCurveTo(296, 114, 302, 118); x.closePath(); }), '#fffaf0', .5, .7); LINE(x, '#8a8a9a', .4, 281, 116.6, 288, 116.2); LINE(x, '#8a8a9a', .4, 292, 116.2, 299, 116.6); LINE(x, '#c9a03b', .5, 290, 117, 290, 121);
+    GLOW(x, 308, 104, 14, '#ffe08a', '88'); LINE(x, '#c9a03b', 1, 308, 118, 308, 108); toonShape(x, P(x => { x.moveTo(302, 108); x.quadraticCurveTo(308, 100, 314, 108); x.closePath(); }), '#3f9a48', .5, .7); toonShape(x, rrP(304, 116, 8, 2.4, .6), '#c9a03b', 0, .5);
+    for (let i = 0; i < 4; i++) toonShape(x, rrP(270 - (i % 2), 113.6 - i * 3, 12 + (i % 2) * 2, 3, .6), ['#9b6fc4', '#e8505b', '#f2ead8', '#4fa3e8'][i], 0, .5);
+    // 本の カート（手前 まんなか 右）
+    toonShape(x, rrP(236, 146, 30, 14, 1.5), '#a0612b', 1); woodGrain(x, 236, 146, 30, 14, '#a0612b', R, 2); books(x, 238, 133, 26, 13, R); for (const u of [240, 262]) toonShape(x, circleP(u, 162, 2.6), '#4a4458', .5, .7);
   }
   // カウンター（店の人の 手前に かさねる）
   const [k, y] = mkHi(W, H); toonShape(y, rrP(76, 104, 168, 34, 2), '#9a6a3a', 1.4); planks(y, 77, 105, 166, 32, 33, '#9a6a3a', R, 24); for (let u = 82; u < 240; u += 27) { y.strokeStyle = '#6b431f'; y.lineWidth = .9; y.strokeRect(u, 113, 21, 19); LINE(y, '#c9935a', .6, u + 1, 114, u + 20, 114); DOT(y, u + 10.5, 122.5, 2.2, '#c9935a'); DOT(y, u + 10.5, 122.5, 1.2, '#7a4f28'); } toonShape(y, rrP(70, 96, 180, 11, 3), '#c08a50', 1.4); LINE(y, '#e6bd86', .9, 73, 98, 246, 98); for (let i = 0; i < 14; i++) { const u = 76 + R() * 160, v = 100 + R() * 5; LINE(y, '#946234', .4, u, v, u + 6 + R() * 8, v); }
+  if (id === 'kajiya') texSoot(x, R);
+  if (SHOPIN[id] && id === 'mogura') for (const sx of [14, 242]) { woodGrain(x, sx, 26, 3, 62, '#8a5a2e', R, 2, true); woodGrain(x, sx + 61, 26, 3, 62, '#8a5a2e', R, 2, true); woodGrain(x, sx, 26, 64, 3, '#8a5a2e', R, 2); for (let r = 0; r < 3; r++) woodGrain(x, sx + 2, 46 + r * 19, 60, 2.6, '#b5814a', R, 2); }
+  texCounter(y, id, R);
   if (id === 'mogura') { bottle(y, 92, 97, '#5fd08a', 1.2); bottle(y, 103, 97, '#ff7f9b', 1); LINE(y, '#8a8fa8', 1.4, 222, 97, 222, 84); LINE(y, '#8a8fa8', 1.2, 212, 85, 232, 85); for (const u of [213, 231]) { LINE(y, INK, .4, u, 85, u - 3, 91); LINE(y, INK, .4, u, 85, u + 3, 91); toonShape(y, P(x => { x.arc(u, 91, 4, 0, Math.PI); x.closePath(); }), '#ffd23f', 0, .7); } for (let i = 0; i < 3; i++) toonShape(y, P(x => x.ellipse(118, 96 - i * 1.7, 4, 1.5, 0, 0, 7)), '#ffd23f', 0, .6); }
+  if (id === 'kajiya') { toonShape(y, P(x => { x.moveTo(206, 97); x.lineTo(232, 97); x.lineTo(232, 92); x.lineTo(212, 92); x.quadraticCurveTo(207, 92.5, 206, 97); x.closePath(); }), '#6e6880', .6, .9); LINE(y, '#8a5228', 1.8, 96, 97, 106, 86); toonShape(y, rrP(102, 82, 9, 5, 1), '#5f5870', 0, .8); for (let k = 0; k < 3; k++) toonShape(y, rrP(124 + k * 9, 92, 7, 5, 1.2), ['#7bd35a', '#9fdcff', '#ffb6c8'][k], 0, .7); }
   if (id === 'inu') { toonShape(y, P(x => { x.arc(222, 95, 6, Math.PI, 0); x.closePath(); }), '#ffd23f', .5, .9); toonShape(y, rrP(214, 94.6, 16, 2.6, 1), '#8a5228', 0, .7); DOT(y, 222, 88, 1.2, INK); LINE(y, '#fff8d0', .9, 218.6, 93, 219.6, 90.6); toonShape(y, rrP(90, 91, 22, 5.6, .8), '#e8505b', 0, .8); toonShape(y, POLY(89, 92, 101, 90, 113, 92, 113, 95, 101, 93.4, 89, 95), '#fffaf0', 0, .7); LINE(y, INK, .7, 114, 94, 120, 85); toonShape(y, P(x => { x.moveTo(119, 87); x.quadraticCurveTo(119, 80, 125, 78); x.quadraticCurveTo(125, 84, 119, 87); }), '#fff', 0, .6); }
   if (id === 'kawauso') { toonShape(y, P(x => { x.moveTo(104, 97); x.lineTo(104, 87); x.quadraticCurveTo(96, 83, 88, 86); x.lineTo(88, 96); x.quadraticCurveTo(96, 93, 104, 97); x.quadraticCurveTo(112, 93, 120, 96); x.lineTo(120, 86); x.quadraticCurveTo(112, 83, 104, 87); }), '#fffaf0', 0, .8); LINE(y, INK, .5, 104, 87, 104, 97); for (let i = 0; i < 3; i++) { LINE(y, '#b5a9c9', .5, 91, 88 + i * 2, 101, 89 + i * 2); LINE(y, '#b5a9c9', .5, 107, 89 + i * 2, 117, 88 + i * 2); } y.strokeStyle = INK; y.lineWidth = 3; y.beginPath(); y.arc(222, 88, 5.6, 0, 7); y.stroke(); DOT(y, 222, 88, 5.4, '#dff3ff'); y.strokeStyle = '#c9a03b'; y.lineWidth = 1.6; y.beginPath(); y.arc(222, 88, 5.6, 0, 7); y.stroke(); LINE(y, '#8a5228', 2.2, 226, 92.4, 231, 96); LINE(y, '#fff', 1, 219.4, 87, 221, 85); }
   return _shopBg[id] = { bg: c, front: k };
@@ -4041,8 +4198,9 @@ function drawShopIn(t) {
   cx.drawImage(B.bg, 0, 0);
   for (const a of [100, 220]) GLOW(cx, a, 40, 20 + Math.sin(t / 300 + a) * 2, '#ffe9a0', '44');
   // 店の人（カウンターの うしろ）
-  const sp = SPR[shopId] && SPR[shopId][0];
-  if (sp && met(shopId)) { const sc = Math.min(1.5, 54 / sp.height), w = sp.width * sc, h = sp.height * sc, bob = Math.sin(t / 420) * 1; cx.drawImage(sp, W / 2 - w / 2, 96 + h * .28 - h + bob, w, h); }
+  if (id === 'kajiya') { const f = .75 + Math.sin(t / 90) * .12 + Math.sin(t / 37) * .06; GLOW(cx, 47, 96, 34 * f, '#ff7a2a', '66'); for (let k = 0; k < 5; k++) { const e = (t / 500 + k / 5) % 1, u = 40 + k * 3.6 + Math.sin(t / 120 + k) * 1.5; toonShape(cx, P(x => { x.moveTo(u - 4, 107); x.quadraticCurveTo(u - 3, 98 - e * 6, u, 90 - f * 8); x.quadraticCurveTo(u + 3, 98 - e * 6, u + 4, 107); x.closePath(); }), k % 2 ? '#ffd23f' : '#ff7a2a', 0, .5); } for (let k = 0; k < 4; k++) { const e = (t / 900 + k / 4) % 1; DOT(cx, 44 + Math.sin(k * 3 + e * 6) * 8, 90 - e * 40, 1 - e * .6, `rgba(255,200,80,${1 - e})`); } const sp2 = (t % 1600) / 1600; if (sp2 < .35) { const q = sp2 / .35; for (let k = 0; k < 7; k++) { const a = -Math.PI * (.15 + k * .1), r = q * 16; DOT(cx, 270 + Math.cos(a) * r, 123 + Math.sin(a) * r + q * q * 8, 1.1 * (1 - q) + .3, `rgba(255,${180 + k * 10},60,${1 - q})`); } GLOW(cx, 270, 123, 8 * (1 - q), '#ffcf5a', '88'); } }
+  const sk = shopId === 'kajiya' ? 't_cheeta' : shopId, sp = SPR[sk] && SPR[sk][0];
+  if (sp && (shopId === 'kajiya' || met(shopId))) { const sc = Math.min(1.5, 54 / sp.height), w = sp.width * sc, h = sp.height * sc, bob = Math.sin(t / 420) * 1; cx.drawImage(sp, W / 2 - w / 2, 96 + h * .28 - h + bob, w, h); }
   cx.drawImage(B.front, 0, 0);
   // カエル（手前）
   const hs = SPR.hero && SPR.hero[0];
@@ -4054,25 +4212,28 @@ async function shop() {
   while (true) {
     const st = me.st, wn = WEAPONS[st.wep + 1], an = ARMORS[st.arm + 1];
     msgEl.innerHTML = `もぐら「コインは ${me.coins || 0}まい だね。」<span class="tr">ぶき：${WEAPONS[st.wep].name}（ちから+${WEAPONS[st.wep].atk}）・ ぼうぐ：${ARMORS[st.arm].name}（まもり+${ARMORS[st.arm].def}）・ やくそう ${me.items.yaku}こ ・ ひかりの石 ${me.items.ishi}こ</span>`;
-    const goods = [['yaku', 'やくそう', 5, 'HPを 30 かいふく'], ['ishi', 'ひかりの石', 8, 'こたえが 光る']];
-    if (wn) goods.push(['wep', wn.name, wn.price, `ぶき　ちから+${wn.atk}`]);
-    if (an) goods.push(['arm', an.name, an.price, `ぼうぐ　まもり+${an.def}`]);
+    const dc = genLv(thNow()) >= 2 ? .8 : 1, goods = [['yaku', 'やくそう', Math.round(5 * dc), 'HPを 30 かいふく'], ['ishi', 'ひかりの石', Math.round(8 * dc), 'こたえが 光る']];
+    if (wn) goods.push(['wep', wn.name, wn.price, `ぶき　ちから+${wn.atk}${wn.mat ? `<br>素材：${matTxt(wn.mat)}` : ''}`, wn.mat]);
+    if (an) goods.push(['arm', an.name, an.price, `ぼうぐ　まもり+${an.def}${an.mat ? `<br>素材：${matTxt(an.mat)}` : ''}`, an.mat]);
     const i = await buttons(goods.map(g => `${g[1]}（${g[2]}コイン）<small>${g[3]}</small>`).concat(['村にもどる']), 'skills');
     if (i === goods.length) return goVil();
-    const [k, nm, cost] = goods[i];
+    const [k, nm, cost, , mat] = goods[i];
     if ((me.coins || 0) < cost) { sfx('miss'); await say('もぐら「コインが たりないみたい。まものを たおして あつめてね。」'); await sleep(700); continue; }
-    me.coins -= cost;
-    if (k === 'wep') st.wep++; else if (k === 'arm') st.arm++; else me.items[k]++;
+    if (!matOk(mat)) { sfx('miss'); await say(`もぐら「これを 作るには 素材が いるんだ。まものが おとすよ。」<span class="tr">${esc(matTxt(mat))}</span>`); await sleep(1100); continue; }
+    me.coins -= cost; matPay(mat);
+    if (k === 'wep') { st.wep++; me.gear.w = null; } else if (k === 'arm') { st.arm++; me.gear.a = null; } else me.items[k]++;
     store(); hud(); sfx('card');
     await say(`もぐら「まいど！」　${nm}を ${k === 'wep' || k === 'arm' ? 'そうびした！' : '手に入れた。'}`); await sleep(500);
   }
 }
-const innPrice = () => 6 + (me.st ? me.st.lv : 1) * 2;
+const innPrice = () => Math.round((6 + (me.st ? me.st.lv : 1) * 2) * (genLv(thNow()) >= 1 ? .5 : 1));
 async function inn() {
   if (!await enterTown('inu')) return;
   await say(`いぬ「いらっしゃい。ゆっくり やすんでいってね。」<span class="tr">HP ${hearts}/${MAXH}　MP ${mp}/${MAXM}</span>`);
   const price = innPrice();
-  const c = await buttons([`やすむ（${price}コイン・HPと MPが ぜんぶ もどる）`, 'うろ覚えカードの ふりかえり', '村にもどる']);
+  const c0 = await buttons([`やすむ（${price}コイン・HPと MPが ぜんぶ もどる）`, 'うろ覚えカードの ふりかえり', `料理を たのむ<small>食材：${foodTxt()}</small>`, '村にもどる']);
+  if (c0 === 2) { await cooking(); return inn(); }
+  const c = c0 === 3 ? 2 : c0;
   if (c === 2) return goVil();
   if (c === 0) {
     if (hearts >= MAXH && mp >= MAXM) { await say('いぬ「げんき いっぱいだね。まだ やすまなくて だいじょうぶ。」'); await buttons(['村にもどる']); return goVil(); }
@@ -4103,7 +4264,7 @@ async function innReview() {
 }
 async function kawauso() {
   if (!await enterTown('kawauso')) return;
-  await say(`カワウソ「ククク…カードは ${Object.keys(save.cards).length}まい あつまったよ。」`);
+  await say(`カワウソ「ククク…図書館へ ようこそ。きみの ことばの ずかんも ここに しまってあるよ。カードは ${Object.keys(save.cards).length}まい。」`);
   const i = await buttons(['ずかんを見る', '村にもどる']);
   if (i === 0) openZukan();
   return goVil();
@@ -4368,9 +4529,9 @@ async function yatai() {
   }
   ystate.food = cnt[1];
   const stars = miss === 0 ? 3 : miss <= 2 ? 2 : 1;
-  me.yatai = (me.yatai || 0) + 1; me.coins = (me.coins || 0) + 3; store(); hud(); bgm(null); sfx('win');
+  me.yatai = (me.yatai || 0) + 1; me.coins = (me.coins || 0) + 3; if (!D.yataiOnly) { addGen(2); me.meal = { id: 'yatai', j: food.m, ef: 'full', t: 'ステージの はじめに HPと MPが ぜんぶ もどる' }; } store(); hud(); bgm(null); sfx('win');
   burst(200, 100, ['#ffd23f', '#ff5a2a', '#fff'], 22);
-  await say(`${food.m}を ${cnt[1]}つ 手に入れた！　ちゅうもん せいこう。コイン +3`);
+  await say(`${food.m}を ${cnt[1]}つ 手に入れた！　ちゅうもん せいこう。コイン +3${D.yataiOnly ? '' : '<span class="tr">おべんとうに した。次の ステージの はじめに HPと MPが ぜんぶ もどる。</span>'}`);
   acts.innerHTML = `<div class="res">${[1, 2, 3].map(i => `<img alt="" src="${i <= stars ? starOn : starOff}">`).join('')}</div><div class="got phr">${used.filter(u => u.j).map(u => `<span>${ko(u.k)}${esc(u.j)}</span>`).join('')}</div>`;
   const box = document.createElement('div'); box.className = 'row'; acts.appendChild(box);
   box.innerHTML = `<button type="button" data-i="0">もう一度ちゅうもんする</button><button type="button" data-i="1">${D.yataiOnly ? 'タイトルにもどる' : '村にもどる'}</button>`;
@@ -4504,6 +4665,7 @@ const ROOMBG = (() => {
   return c;
 })();
 function drawFurn(f, t) {
+  if (f.draw) { f.draw(f.r, t); return; }
   const [X, Y, w, h] = f.r, x = cx, S = (p, col, sh = 0, lw = 1) => toonShape(x, p, col, sh, lw), B = (a, b, c, d, r = 1.5) => rrP(X + a, Y + b, c, d, r), grain = (a, b, len, n, gap, col = '#7d4c24') => { for (let i = 0; i < n; i++) LINE(x, col, .4, X + a + (i * 5 % 7), Y + b + i * gap, X + a + len - (i * 3 % 8), Y + b + i * gap); };
   if (f.id === 'rug') { for (let i = 0; i < 9; i++) for (const s of [0, 1]) LINE(x, '#fff3cf', .8, X + (s ? w - 1 : 1), Y + 3 + i * 1.8, X + (s ? w + 3 : -3), Y + 3 + i * 1.8); S(B(0, 0, w, h, 4), '#d0485a'); x.strokeStyle = '#f4c95d'; x.lineWidth = 1.2; rrP(X + 4, Y + 3, w - 8, h - 6, 2.5)(x); x.stroke(); for (let i = 0; i < 5; i++) { const a = X + 14 + i * 16, b = Y + h / 2; x.fillStyle = i % 2 ? '#f4c95d' : '#fff3cf'; POLY(a - 6, b, a, b - 4.4, a + 6, b, a, b + 4.4)(x); x.fill(); x.fillStyle = '#8f2438'; POLY(a - 2.6, b, a, b - 2, a + 2.6, b, a, b + 2)(x); x.fill(); } }
   if (f.id === 'window') {
@@ -4554,13 +4716,14 @@ async function myRoom() {
   while (true) {
     const n = FURN.filter(f => roomHas(f.id)).length;
     msgEl.innerHTML = `カエルの へや　家具 ${n}/${FURN.length}<span class="tr">${n ? '家具を タップすると、' + esc(D.langName) + 'の 名前が 聞こえるよ。' : 'まだ からっぽ。家具屋で 家具を 買おう。'}　コイン ${me.coins || 0}まい</span>`;
-    const k = await buttons(['かぐや（家具を 買う）', '村にもどる']);
-    if (k === 1) { roomTag = null; return goVil(); }
+    const k = await buttons(['かぐや（家具を 買う）', 'きがえ（称号・衣装）', '村にもどる']);
+    if (k === 2) { roomTag = null; return goVil(); }
+    if (k === 1) return kigae(true);
     await furnShop();
   }
 }
 async function furnShop() {
-  const left = FURN.filter(f => !roomHas(f.id));
+  const left = FURN.filter(f => !roomHas(f.id) && f.craft == null);
   if (!left.length) { await say('かぐや「もう ぜんぶ そろってるよ！　すてきな へやだね。」'); await sleep(900); return; }
   let f = null;
   while (!f) {
@@ -4653,15 +4816,18 @@ function drawMapHeroBody(t) {
 // ---------- 村の マップ（歩いて お店や 看板に 話しかける） ----------
 // 建物の 入り口・村の人・看板に ぶつかると その場所に 入る。下の 道から 村を 出る
 // エリアの テーマ（6つ）ごとに 村の 形が ちがう。建物の しゅるいは どの 村も 同じ
-const HOUSE_INFO = { shop: ['#e8505b', 'どうぐや'], inn: ['#4fa3e8', 'やどや'], zk: ['#9b6fc4', 'ずかん'], room: ['#6ab04c', 'カエルのへや'] };
+const HOUSE_INFO = { guild: ['#3f7a5a', 'ギルド'], smith: ['#6e6880', 'かじや'], shop: ['#e8505b', 'どうぐや'], inn: ['#4fa3e8', 'やどや'], zk: ['#9b6fc4', 'としょかん'], room: ['#6ab04c', 'カエルのへや'] };
 const FAC = {
-  shop: { door: 1, t: 'もぐらの道具屋' }, inn: { door: 1, t: 'いぬの宿屋' }, zk: { door: 1, t: 'カワウソのずかん' }, room: { door: 1, t: 'カエルの へや' },
+  smith: { door: 1, t: 'かじや' }, guild: { door: 1, t: 'ギルド' },
+  shop: { door: 1, t: 'もぐらの道具屋' }, inn: { door: 1, t: 'いぬの宿屋' }, zk: { door: 1, t: 'カワウソの図書館' }, room: { door: 1, t: 'カエルの へや' },
   mis: { ic: 'board', t: 'ミッション' }, req: { ic: 'post', t: 'おつかい' }, world: { ic: 'stone', t: 'せかいの石碑' }, kigae: { ic: 'tent', t: 'きがえ' },
   match: { ic: 'table', t: 'カードあわせ' }, tut: { ic: 'sign', t: 'あそびかた' }, fish: { ic: 'dock', t: 'つり' }, dojo: { ic: 'dojo', t: '修練場' },
   yat: { ic: 'stall', t: () => (window.WQ_YATAI || {}).stall || '屋台', if: () => !!window.WQ_YATAI },
   dun: { ic: 'cave', t: '物語ダンジョン', if: () => (window.WQ_STORY || []).length > 0 },
   ura: { ic: 'tower', t: 'かげの塔', if: () => lastDone() }, hard: { ic: 'star', t: 'つよさの ほし', if: () => lastDone() }
 };
+// ギルドの 中に うつした もの（村の 外には おかない）
+const GUILD_IN = ['mis', 'req', 'world', 'kigae', 'match', 'tut', 'hard'];
 // 村の 住人（話しかけると 一言。1日1回 単語の クイズ）。spr=ユーザーの 絵、folk=丸い キャラ
 const RESIDENTS = [
   [{ spr: 't_kanmuri', nm: '王さまごっこの 子', lines: ['ぼくは この 村の 王さま…の つもり！ 犬が 家来だよ。', 'お店の もぐらさんは、ぼくの 王国で いちばん えらいんだ。', 'カエルくん、ステージを 3つ すすめたら きみも 王さまだね！'] },
@@ -4716,6 +4882,7 @@ const TOWN_SPECS = [
     at: { mis: [13, 7], req: [27, 7], world: [18, 14], kigae: [12, 18], match: [27, 18], tut: [23, 19], fish: [20, 6], dojo: [3, 13], yat: [36, 13], dun: [3, 7], ura: [36, 7], hard: [37, 5] },
     res: [[16, 18], [24, 14], [9, 6]], exit: [20, 21], start: [20, 19] }
 ];
+const ROAD4 = (g, x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (g[y + dy] || [])[x + dx] === 1);
 function makeTown(th) {
   const S = TOWN_SPECS[th], g = Array.from({ length: MH }, () => Array(MW).fill(0));
   const road = (x0, y0, x1, y1) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) g[y][x] = 1; };
@@ -4723,22 +4890,44 @@ function makeTown(th) {
   S.roads.forEach(r => road(...r));
   for (const [hx, , , , hy] of HOUSES) for (let y = hy; y <= hy + 1; y++) for (let x = hx; x < hx + 3; x++) g[y][x] = 2;
   const [px, py, pw, ph] = S.pond; for (let y = py; y < py + ph; y++) for (let x = px; x < px + pw; x++) g[y][x] = 4;
+  { // かじやの 家：入り口の 前が 道、まわり 1マスに ほかの 家・池・村の ものが ない ところ
+    const sh = HOUSES.find(h => h[1] === 'shop'), spots = [...Object.values(S.at), ...S.res, S.start, S.exit]; let best = null, bd = 1e9;
+    for (let hy = 2; hy < MH - 4; hy++) for (let hx = 2; hx < MW - 5; hx++) {
+      if (g[hy + 2][hx + 1] !== 1) continue; let ok = true;
+      for (let y = hy; y <= hy + 1 && ok; y++) for (let x = hx; x < hx + 3; x++) if (g[y][x] !== 0) { ok = false; break; }
+      for (let y = hy - 1; y <= hy + 2 && ok; y++) for (let x = hx - 1; x <= hx + 3; x++) if (g[y][x] === 2 || g[y][x] === 4) { ok = false; break; }
+      if (!ok || spots.some(([x, y]) => x >= hx - 1 && x <= hx + 3 && y >= hy - 1 && y <= hy + 2)) continue;
+      const d = Math.abs(hx - sh[0]) + Math.abs(hy - sh[4]); if (d < bd) { bd = d; best = [hx, hy]; }
+    }
+    if (best) { const [hx, hy] = best; HOUSES.push([hx, 'smith', HOUSE_INFO.smith[0], HOUSE_INFO.smith[1], hy]); for (let y = hy; y <= hy + 1; y++) for (let x = hx; x < hx + 3; x++) g[y][x] = 2; }
+  }
+  { // ギルド：5×3マスの 大きい たてもの。入り口（下の まんなか）の 前が 道。もとの けいじばんの ちかく
+    const spots = [...Object.entries(S.at).filter(([k]) => !GUILD_IN.includes(k)).map(([, q]) => q), ...S.res, S.start, S.exit], aim = S.at.mis; let best = null, bd = 1e9;
+    for (let hy = 2; hy < MH - 5; hy++) for (let hx = 2; hx < MW - 7; hx++) {
+      if (g[hy + 3][hx + 2] !== 1) continue; let ok = true;
+      for (let y = hy; y <= hy + 2 && ok; y++) for (let x = hx; x < hx + 5; x++) if (g[y][x] !== 0) { ok = false; break; }
+      for (let y = hy - 1; y <= hy + 3 && ok; y++) for (let x = hx - 1; x <= hx + 5; x++) if (g[y][x] === 2 || g[y][x] === 4) { ok = false; break; }
+      if (!ok || spots.some(([x, y]) => x >= hx - 1 && x <= hx + 5 && y >= hy - 1 && y <= hy + 3)) continue;
+      const d = Math.abs(hx + 2 - aim[0]) + Math.abs(hy + 2 - aim[1]); if (d < bd) { bd = d; best = [hx, hy]; }
+    }
+    if (best) { const [hx, hy] = best; HOUSES.push([hx, 'guild', HOUSE_INFO.guild[0], HOUSE_INFO.guild[1], hy, 5, 3]); for (let y = hy; y <= hy + 2; y++) for (let x = hx; x < hx + 5; x++) g[y][x] = 2; }
+  }
   // ふちの 木（出口は あける）
   for (let x = 0; x < MW; x++) { g[0][x] = 2; g[MH - 1][x] = 2; } for (let y = 0; y < MH; y++) { g[y][0] = 2; g[y][MW - 1] = 2; }
   g[S.exit[1]][S.exit[0]] = 1;
-  const F = HOUSES.map(([hx, k, , , hy]) => ({ x: hx + 1, y: hy + 1, k, ...FAC[k] }));
-  for (const [k, [x, y]] of Object.entries(S.at)) F.push({ x, y, k, ...FAC[k] });
+  const F = HOUSES.map(([hx, k, , , hy, hw = 3, hh = 2]) => ({ x: hx + (hw >> 1), y: hy + hh - 1, k, ...FAC[k] }));
+  for (const [k, [x, y]] of Object.entries(S.at)) if (!GUILD_IN.includes(k)) F.push({ x, y, k, ...FAC[k] });
   RESIDENTS[th].forEach((r, i) => { const [x, y] = S.res[i]; F.push({ x, y, k: 'res', id: th * 10 + i, ...r, t: r.nm }); });
   // 木立ち（道・池・建物・村人から はなれた ところ）
   const R = rng(9 + th * 17), near = (x, y, d) => {
     for (let yy = y - d; yy <= y + d; yy++) for (let xx = x - d; xx <= x + d; xx++) { const t = (g[yy] || [])[xx]; if (t === 1 || t === 4) return true; }
-    return F.some(f => Math.abs(f.x - x) <= 1 && Math.abs(f.y - y) <= 1) || HOUSES.some(([hx, , , , hy]) => y >= hy - 1 && y <= hy + 2 && x >= hx - 1 && x <= hx + 3) || (Math.abs(x - S.start[0]) <= 1 && Math.abs(y - S.start[1]) <= 1);
+    return F.some(f => Math.abs(f.x - x) <= 1 && Math.abs(f.y - y) <= 1) || HOUSES.some(([hx, , , , hy, hw = 3, hh = 2]) => y >= hy - 1 && y <= hy + hh && x >= hx - 1 && x <= hx + hw) || (Math.abs(x - S.start[0]) <= 1 && Math.abs(y - S.start[1]) <= 1);
   };
   let cl = S.trees; if (typeof cl === 'number') { const n = cl; cl = []; for (let k = 0; k < 400 && cl.length < n; k++) { const x = 2 + R() * (MW - 4), y = 2 + R() * (MH - 4); if (!near(x | 0, y | 0, 1)) cl.push([x, y, 1.2 + R() * 1.8, 1 + R() * 1.4]); } }
   const keep = th === 0 ? (x, y) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (g[y + dy] || [])[x + dx] === 1 || (g[y + dy] || [])[x + dx] === 4) || F.some(f => f.k === 'res' && Math.abs(f.x - x) + Math.abs(f.y - y) <= 1) : (x, y) => near(x, y, 0) || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const t = (g[y + dy] || [])[x + dx]; return t === 1 || t === 4; }) || F.some(f => Math.abs(f.x - x) + Math.abs(f.y - y) <= 1);
   for (const [cx0, cy0, rx, ry] of cl) for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) if (((x - cx0) / rx) ** 2 + ((y - cy0) / ry) ** 2 <= 1 && g[y][x] === 0 && !keep(x, y) && R() < .85) g[y][x] = 2;
   // 入り口は 歩けない ふつうの マス（ぶつかると 入る）
-  for (const [hx, , , , hy] of HOUSES) g[hy + 1][hx + 1] = 0;
+  for (const [hx, , , , hy, hw = 3, hh = 2] of HOUSES) g[hy + hh - 1][hx + (hw >> 1)] = 0;
   F.forEach(f => { if (!f.door) g[f.y][f.x] = 0; });
   const inn = HOUSES.find(h => h[1] === 'inn'), ex = S.exit, dir = ex[1] === MH - 1 ? 'down' : ex[1] === 0 ? 'up' : ex[0] === 0 ? 'left' : 'right';
   return { th, g, F, HOUSES, pond: S.pond, start: S.start, exit: ex, dir, innFront: [inn[0] + 1, inn[4] + 2] };
@@ -4753,7 +4942,8 @@ function townReach(T) {
 }
 // 確認用：全部の 村で 建物・村人・出口に 行けるか
 window.wqTownCheck = () => TOWNS.map(T => { const rs = townReach(T), miss = T.F.filter(f => !rs.has(f.x + ',' + f.y)).map(f => f.k + '@' + f.x + ',' + f.y); if (!rs.has(T.exit.join())) miss.push('exit'); if (!rs.has(T.innFront.join())) miss.push('innFront'); return { th: T.th, ok: !miss.length, miss }; });
-const TOWN_ASK = { fish: 'つりを する？（聞き取り）', match: 'カードあわせを する？', dojo: '修練場で 4択の 練習を する？', yat: '屋台で ちゅうもんの 練習を する？', dun: '物語ダンジョンに 入る？', ura: 'かげの塔に いどむ？', hard: 'つよさの ほしを しらべる？', tut: 'あそびかたを 見る？' };
+const TOWN_ASK = {
+  smith: null, fish: 'つりを する？（聞き取り）', match: 'カードあわせを する？', dojo: '修練場で 4択の 練習を する？', yat: '屋台で ちゅうもんの 練習を する？', dun: '物語ダンジョンに 入る？', ura: 'かげの塔に いどむ？', hard: 'つよさの ほしを しらべる？', tut: 'あそびかたを 見る？' };
 const townF = (x, y) => TW().F.find(f => f.x === x && f.y === y && (!f.if || f.if()));
 const fTitle = f => typeof f.t === 'function' ? f.t() : f.t || (TW().F.find(o => o.k === f.k && o.t) || {}).t;
 let townPos = null;
@@ -4771,15 +4961,15 @@ const _townBg = {}; const makeTownBg = T => {
   const nPeb = Math.round(44 * Math.max(1, sx)); for (let i = 0; i < nPeb; i++) { const q = i / nPeb, side = q < .5 ? 0 : 1, u = X + 8 + (q * 2 % 1) * (pw - 16), v = side ? Y + ph + .6 : Y - .6; if (R() < .72) pebble(x, u, v, 1.6 + R() * 1.2, ['#b0a6bd', '#c3bccb', '#9d93ab'][i % 3]); }
   if (th < 2 || th === 5) for (const [u, v] of [[118, 6], [122, 12], [6, 52], [112, 58]]) for (let k = 0; k < 5; k++) { const a = X + u * sx + (R() - .5) * 7, h = 6 + R() * 6; blade(x, a, Y + v * sy + 4, h, (R() - .5) * 3, '#24532a', 1.4); blade(x, a, Y + v * sy + 4, h, (R() - .5) * 3, '#5fb35a', .8); }
   if (th === 0) dRoad(x, g, '#ecd6a4', 2, true, 2, R, base); else dRoad(x, g, shade(A.mapP, th === 2 || th === 5 ? 18 : 8), 2, true, 2, R, th < 2 ? base : null);
-  const inH = (tx, ty) => T.HOUSES.some(([hx, , , , hy]) => ty >= hy && ty <= hy + 1 && tx >= hx && tx < hx + 3);
-  for (let ty = 0; ty < MH; ty++) { T.HOUSES.forEach(([hx, k, roof, label, hy]) => { if (hy === ty) dHouse(x, hx, k, roof, label, 2, R, hy); }); for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 2 && !inH(tx, ty)) { if (th === 0) dTree(x, tx * TS + 8, MY + ty * TS + 15, .62, 2, R); else dDeco(x, A.deco, tx * TS + 8, MY + ty * TS + 15, th === 5 ? .5 : .6, R); } }
+  const inH = (tx, ty) => T.HOUSES.some(([hx, , , , hy, hw = 3, hh = 2]) => ty >= hy && ty < hy + hh && tx >= hx && tx < hx + hw);
+  for (let ty = 0; ty < MH; ty++) { T.HOUSES.forEach(([hx, k, roof, label, hy, hw]) => { if (hw === 5) { if (hy + 1 === ty) dGuild(x, hx, hy, R); } else if (hy === ty) dHouse(x, hx, k, roof, label, 2, R, hy); }); for (let tx = 0; tx < MW; tx++) if (g[ty][tx] === 2 && !inH(tx, ty)) { if (th === 0) dTree(x, tx * TS + 8, MY + ty * TS + 15, .62, 2, R); else dDeco(x, A.deco, tx * TS + 8, MY + ty * TS + 15, th === 5 ? .5 : .6, R); } }
   // 出口の 矢印
   const ex = T.exit[0] * TS + 8, ey = MY + T.exit[1] * TS + 6, d = T.dir, lx = d === 'left' ? ex + 22 : d === 'right' ? ex - 22 : ex, ly = d === 'up' ? ey + 10 : d === 'left' || d === 'right' ? ey - 13 : ey, s = { down: '▼', up: '▲', left: '◀', right: '▶' }[d] + ' 村を出る';
   x.font = '900 7px "M PLUS Rounded 1c", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; toonShape(x, rrP(lx - 25, ly - 5.5, 50, 11, 3), '#f3cf8e', .8, .9); x.fillStyle = INK; x.fillText(s, lx, ly + .4);
   return c;
 };
 // えんとつの けむり
-function townSmoke(t) { for (const [hx, , , , hy] of TW().HOUSES) for (let k = 0; k < 4; k++) { const e = (t / 3600 + k / 4 + hx * .13) % 1; DOT(cx, hx * TS + 38 + Math.sin(e * 5) * 2 + e * 3, 12 + (hy - 2) * TS - e * 13, 1.2 + e * 2.4, `rgba(255,255,255,${.75 * (1 - e)})`); } }
+function townSmoke(t) { for (const [hx, , , , hy, hw] of TW().HOUSES) for (let k = 0; k < 4; k++) { const e = (t / 3600 + k / 4 + hx * .13) % 1; DOT(cx, hx * TS + (hw === 5 ? 64 : 38) + Math.sin(e * 5) * 2 + e * 3, 12 + (hy - 2) * TS + (hw === 5 ? 7 : 0) - e * 13, 1.2 + e * 2.4, `rgba(255,255,255,${.75 * (1 - e)})`); } }
 function drawTownIcon(f, t) {
   const c0 = f.x * TS + 8, by = MY + f.y * TS + 15, S = (p, col, o = 0, lw = .8) => toonShape(cx, p, col, o, lw), wood = '#8a5228';
   ELL(cx, c0 + 1, by, 8, 2, '#1d3a2a44');
@@ -4793,11 +4983,13 @@ function drawTownIcon(f, t) {
   if (f.ic === 'stall') { for (const o of [-7.6, 6]) S(rrP(c0 + o, by - 13, 1.6, 13, .4), wood, 0, .6); S(rrP(c0 - 8, by - 7.6, 16, 7.6, .8), '#c97f3c', .5); for (let k = -5; k < 8; k += 3) LINE(cx, '#8a5228', .4, c0 + k, by - 6.6, c0 + k, by - .6); S(rrP(c0 - 9, by - 8.8, 18, 2, .6), '#e0a05c', 0, .6); for (const [o, col] of [[-5, '#ff7a45'], [-1.4, '#ffd23f'], [2, '#ff7a45']]) S(P(x => { x.arc(c0 + o, by - 8.8, 1.5, Math.PI, 0); x.closePath(); }), col, 0, .5); for (let k = 0; k < 6; k++) { const u = c0 - 9.6 + k * 3.2; cx.fillStyle = k % 2 ? '#fff4e0' : '#e8433f'; cx.beginPath(); cx.moveTo(u + .6, by - 18.5); cx.lineTo(u + 2.8, by - 18.5); cx.lineTo(u + 3.2, by - 14); cx.arc(u + 1.6, by - 14, 1.6, 0, Math.PI); cx.closePath(); cx.fill(); cx.strokeStyle = INK; cx.lineWidth = .5; cx.stroke(); } LINE(cx, INK, .4, c0 + 9.4, by - 14, c0 + 9.4, by - 12); S(P(x => x.ellipse(c0 + 9.4, by - 10.4, 1.4, 1.8, 0, 0, 7)), '#ff4d5e', 0, .5); const e = t / 1400 % 1; DOT(cx, c0 - 1 + Math.sin(e * 6), by - 10 - e * 5, .8 + e, `rgba(255,255,255,${.6 * (1 - e)})`); }
   if (f.ic === 'cave') { S(P(x => { x.moveTo(c0 - 10, by); x.quadraticCurveTo(c0 - 11, by - 10, c0 - 6, by - 14); x.quadraticCurveTo(c0 - 1, by - 20, c0 + 5, by - 15); x.quadraticCurveTo(c0 + 11, by - 10, c0 + 10, by); x.closePath(); }), '#8a7bb0', .6); for (const p of [[-7, -11, -4, -8, -6, -5], [3, -16, 5, -13], [7.4, -9, 6.6, -5]]) LINE(cx, '#5f5288', .5, ...p.map((v, i) => (i % 2 ? by : c0) + v)); LINE(cx, '#c4b8e4', .7, c0 - 5, by - 13.6, c0 - .6, by - 16.8); S(P(x => { x.moveTo(c0 - 5, by); x.quadraticCurveTo(c0 - 5.4, by - 10.6, c0, by - 10.6); x.quadraticCurveTo(c0 + 5.4, by - 10.6, c0 + 5, by); x.closePath(); }), '#1a1230', 0, .8); for (const o of [-6.8, 6.8]) { GLOW(cx, c0 + o, by - 7, 5, '#ffb347', '88'); LINE(cx, '#8a5228', 1, c0 + o, by - 2.6, c0 + o, by - 6); ELL(cx, c0 + o, by - 7.2, .9, 1.5 + Math.sin(t / 90 + o) * .3, '#ff8a2a'); } for (const o of [-8, 8.4]) ELL(cx, c0 + o, by - .4, 2.2, 1, '#4fa85a'); }
   if (f.ic === 'tower') dDeco(cx, 'tower', c0, by, .62, rng(3));
+  if (f.ic === 'anvil') { const gl = .7 + Math.sin(t / 180) * .3; GLOW(cx, c0 + 5, by - 6, 8 * gl, '#ff8a3c', '88'); S(rrP(c0 + 2, by - 7, 7, 7, 1), '#8a7a90', .5); S(P(x => { x.moveTo(c0 + 3.4, by - 7); x.quadraticCurveTo(c0 + 5.5, by - 12 - gl * 2, c0 + 7.6, by - 7); x.closePath(); }), '#ff9a3c', 0, .5); S(rrP(c0 - 3, by - 4, 5, 4, .6), '#5f5870', 0, .6); S(P(x => { x.moveTo(c0 - 8, by - 8.6); x.lineTo(c0 + 1.5, by - 8.6); x.lineTo(c0 + 1.5, by - 6); x.lineTo(c0 - 5, by - 6); x.quadraticCurveTo(c0 - 7.6, by - 6.4, c0 - 8, by - 8.6); x.closePath(); }), '#6e6880', .6); S(rrP(c0 - 4.6, by - 6.4, 4, 2.8, .4), '#5f5870', 0, .5); LINE(cx, '#ffffffaa', .5, c0 - 7, by - 8, c0 + .6, by - 8); }
   if (f.ic === 'dojo') { S(rrP(c0 - 1.2, by - 6, 2.4, 6, .5), wood); S(rrP(c0 - 7.6, by - 12.4, 15.2, 2.6, 1), '#c48a52'); for (const o of [-7.6, 7.6]) for (const d of [-1.2, 0, 1.2]) LINE(cx, '#e0b860', .6, c0 + o, by - 11.1, c0 + o * 1.22, by - 11.1 + d); S(rrP(c0 - 3.8, by - 15, 7.6, 9.6, 2.6), '#e8c48a'); for (const p of [[-2, -13, -1.4, -8], [.6, -13.4, .8, -11.6], [2.2, -13, 1.8, -7.6]]) LINE(cx, '#b8904e', .35, c0 + p[0], by + p[1], c0 + p[2], by + p[3]); S(circleP(c0, by - 17.6, 3.3), '#e8c48a'); for (const o of [-1.2, 1.2]) DOT(cx, c0 + o, by - 17.8, .45, INK); LINE(cx, INK, .4, c0 - .8, by - 16.2, c0 + .8, by - 16.2); S(P(x => { x.ellipse(c0, by - 19.6, 4.6, 1.1, 0, 0, 7); }), '#d9a03c', 0, .5); S(POLY(c0 - 2.6, by - 19.8, c0, by - 23, c0 + 2.6, by - 19.8), '#e8b450', 0, .5); S(rrP(c0 - 4, by - 11, 8, 1.9, .5), '#e8505b', 0, .5); LINE(cx, '#e8505b', .9, c0 + 1, by - 9.4, c0 + 2, by - 7); }
   if (f.ic === 'star') { S(rrP(c0 - 5.4, by - 2.4, 10.8, 2.6, .6), '#9d93ab'); S(rrP(c0 - 3.8, by - 5, 7.6, 3, .6), '#b3a6d6'); GLOW(cx, c0, by - 12, 13, '#ffe066', '77'); S(P(x => { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 2.8 : 6.4; x.lineTo(c0 + Math.cos(a) * r, by - 12 + Math.sin(a) * r); } x.closePath(); }), '#ffd23f'); cx.fillStyle = '#fff3a8'; for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * 1.2566; POLY(c0, by - 12, c0 + Math.cos(a) * 5.6, by - 12 + Math.sin(a) * 5.6, c0 + Math.cos(a - .628) * 2.5, by - 12 + Math.sin(a - .628) * 2.5)(cx); cx.fill(); } }
 }
 function drawTown(t) {
   { const T = TW(); cx.drawImage(_townBg[T.th] || (_townBg[T.th] = makeTownBg(T)), 0, 0); } townSmoke(t);
+  drawGenDeco(TW(), t);
   const fs = TW().F.filter(f => (!f.if || f.if()) && !f.door);
   fs.filter(f => f.ic).forEach(f => drawTownIcon(f, t));
   for (const f of fs.filter(f => f.spr)) { const sp = SPR[f.spr] && SPR[f.spr][0]; if (!sp) continue; const k = Math.min(1, 40 / (sp.height / 2)), w = sp.width / 2 * k, h = sp.height / 2 * k, x = f.x * TS + 8, y = MY + f.y * TS + 15; cx.fillStyle = '#2b1d3a33'; cx.beginPath(); cx.ellipse(x, y + .5, w / 3, 1.6, 0, 0, 7); cx.fill(); cx.drawImage(sp, x - w / 2, y - h - Math.abs(Math.sin(t / 500 + f.x)) * .8, w, h); }
@@ -4810,13 +5002,14 @@ function drawTown(t) {
 function renderTown(keepMsg) {
   goLock = false;
   scene = 'town'; foe.vis = false; hud(); clearOv();
-  if (!keepMsg) msgEl.innerHTML = `${esc(AREAS[area].name)}の 村。<span class="tr">称号：${esc(curTitle().t)}　コイン ${me.coins || 0}まい　${esc(dailyText())}${(CHESTS[area] || []).some((c, i) => c.hidden && !chestOpen(area, i)) ? '<br>うわさ：この あたりの 木の あいだに すきまが あるらしい…' : ''}</span><span class="tr">お店の 入り口・村の人・看板に ぶつかると 入れるよ。${{ down: '下', up: '上', left: '左', right: '右' }[TW().dir]}の 道から 村を 出る。</span>`;
+  if (!keepMsg) msgEl.innerHTML = `${esc(AREAS[area].name)}の 村。<span class="tr">${esc(genTxt())}　コイン ${me.coins || 0}まい　${esc(dailyText())}${(CHESTS[area] || []).some((c, i) => c.hidden && !chestOpen(area, i)) ? '<br>うわさ：この あたりの 木の あいだに すきまが あるらしい…' : ''}</span><span class="tr">お店の 入り口・村の人・看板に ぶつかると 入れるよ。${{ down: '下', up: '上', left: '左', right: '右' }[TW().dir]}の 道から 村を 出る。</span>`;
   acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><button type="button" id="tMenu">メニューで えらぶ</button><button type="button" id="tOut">村を出る</button>${yakuBtn()}</div>`;
   acts.querySelectorAll('.pad button').forEach(padHold);
   $('tMenu').onclick = () => { sfx('sel'); townPos = [pos.x, pos.y]; villageMenu(); };
   $('tOut').onclick = () => { sfx('hop'); leaveTown(); };
 }
 async function village() {
+  if (guildBack !== false && guildBack === area) { guildBack = false; return guild(); }
   checkTitles();
   if (!me.pos || !me.pos.v || me.pos.a !== area) { me.pos = { a: area, x: VILLAGE[0], y: VILLAGE[1], v: 1 }; store(); }
   if (scene !== 'town') { const T = TW(), rs = townReach(T), p = townPos && rs.has(townPos.join()) && !townF(...townPos) ? townPos : T.start; [pos.x, pos.y] = p; pos.px = pos.py = 0; bgm('map'); }
@@ -4825,14 +5018,14 @@ async function village() {
 // 村の 住人：一言 しゃべる。1日1回だけ 単語の クイズ（正解で コイン1）
 async function resTalk(f) {
   const nm = esc(f.t); acts.innerHTML = "";
-  await say(`<b>${nm}</b>「${esc(pick(f.lines))}」`);
+  if (!await bondTalk(f)) await say(`<b>${nm}</b>「${esc(pick(f.lines))}」`);
   if (!me.resQ || me.resQ.d !== today()) me.resQ = { d: today(), ids: [] };
   if (!me.resQ.ids.includes(f.id)) {
     me.resQ.ids.push(f.id); store();
     await buttons(['▶ つぎへ']);
     await say(`<b>${nm}</b>「ところで、これ わかる？」`); await sleep(300);
-    const pool = playPool(area), w = reviewPick(pool.length ? pool : STAGES[0]), ok = await quizWord(w, 0);
-    if (ok) { me.coins = (me.coins || 0) + 1; sfx('card'); store(); hud(); await say(`<b>${nm}</b>「すごい！ おれいに どうぞ。」<span class="tr">コイン +1</span>`); }
+    const pool = playPool(area), w = reviewPick(pool.length ? pool : STAGES[S0]), ok = await quizWord(w, 0);
+    if (ok) { me.coins = (me.coins || 0) + 1; foodAdd('veg', 1); addGen(2); sfx('card'); store(); hud(); await say(`<b>${nm}</b>「すごい！ おれいに どうぞ。」<span class="tr">コイン +1・やさい +1・村の 元気 +2</span>`); }
     else await say(`<b>${nm}</b>「「${ko(w.w)}」は「${esc(w.m)}」だよ。」`);
   }
   await buttons(['▶ もどる']); renderTown();
@@ -4863,11 +5056,608 @@ async function townMove(dx, dy) {
   return true;
 }
 
+
+// ---------- 村を 意味のある 場所に（2027-01-01）：素材・鍛冶屋・衣装/家具づくり・料理・予習・村の元気・かくれた なかま ----------
+const MATS = [
+  { n: '草の糸', r: '光る若葉', c: '#7bd35a' }, { n: 'かたい木の実', r: '森のしずく', c: '#b5713a' }, { n: '黒い石', r: 'こだまの水晶', c: '#8a86b0' },
+  { n: 'こおりの結晶', r: '雪花石', c: '#9fdcff' }, { n: '貝がら', r: '人魚のうろこ', c: '#ffb6c8' }, { n: '古いくさり', r: 'まおうの羽', c: '#8a6aa8' }
+];
+const thNow = () => ((AREAS[area] || AREAS[0]).th || 0) % 6;
+const matName = k => MATS[+k[0]][k[1] === 'r' ? 'r' : 'n'];
+const matHave = k => (me.mat || {})[k] || 0;
+const matOk = list => !list || list.every(([k, n]) => matHave(k) >= n);
+const matTxt = list => (list || []).map(([k, n]) => `${matName(k)}${matHave(k)}/${n}`).join('・');
+const matPay = list => { (list || []).forEach(([k, n]) => { me.mat[k] = matHave(k) - n; }); };
+function matAdd(k, n) { if (!n) return; me.mat = me.mat || {}; me.mat[k] = matHave(k) + n; }
+// 鍛冶屋の ぶき・ぼうぐ（エリアの テーマごとに 1つずつ。コインは 武器屋の 7わり、素材は 2ばい）
+const SMITH_REF = [40, 80, 130, 190, 260, 340];
+const SMITH = [
+  { id: 'w0', k: 'w', th: 0, name: 'わかくさの剣', atk: 5, ab: 'heal', abT: '正解すると ときどき HP+3' },
+  { id: 'a0', k: 'a', th: 0, name: '草あみの ふく', def: 3, ab: 'exp', abT: 'けいけんち +15%' },
+  { id: 'w1', k: 'w', th: 1, name: '木の実の ハンマー', atk: 9, ab: 'combo', abT: 'まちがえても れんぞくが 半分 のこる' },
+  { id: 'a1', k: 'a', th: 1, name: '木の葉の マント', def: 5, ab: 'dodge', abT: 'ときどき 敵の こうげきを かわす' },
+  { id: 'w2', k: 'w', th: 2, name: 'こだまの剣', atk: 13, ab: 'mp', abT: '正解すると ときどき MP+1' },
+  { id: 'a2', k: 'a', th: 2, name: '水晶の よろい', def: 7, ab: 'coin', abT: 'まものの コイン +30%' },
+  { id: 'w3', k: 'w', th: 3, name: 'こおりの剣', atk: 16, ab: 'time', abT: 'こたえる 時間 +3びょう' },
+  { id: 'a3', k: 'a', th: 3, name: 'ゆきの 毛皮', def: 10, ab: 'regen', abT: 'まものを たおすと HP+2' },
+  { id: 'w4', k: 'w', th: 4, name: 'さんごの やり', atk: 20, ab: 'shell', abT: 'からに こもった 敵にも ぜんぶ きく' },
+  { id: 'a4', k: 'a', th: 4, name: '人魚の よろい', def: 12, ab: 'mat', abT: '素材が 出やすい' },
+  { id: 'w5', k: 'w', th: 5, name: 'まおうの剣', atk: 25, ab: 'crit', abT: 'かいしんの いちげきが 出やすい' },
+  { id: 'a5', k: 'a', th: 5, name: 'くさりかたびら', def: 15, ab: 'forget', abT: 'わすれの じゅもんを ふせぐ' }
+];
+SMITH.forEach(s => { s.price = Math.round(SMITH_REF[s.th] * .7); s.mat = [[s.th + 'n', 6], [s.th + 'r', 2]]; });
+const SM = Object.fromEntries(SMITH.map(s => [s.id, s]));
+const gearW = () => me.gear && me.gear.w && SM[me.gear.w];
+const gearA = () => me.gear && me.gear.a && SM[me.gear.a];
+const hasAb = ab => { const w = gearW(), a = gearA(); return !!((w && w.ab === ab) || (a && a.ab === ab)); };
+// 衣装（頭の かざり）と 家具（へやに おく）も 素材で 作れる
+const COSTUME = [
+  { id: 'c0', th: 0, acc: 'flower', j: '花かんむり' }, { id: 'c1', th: 1, acc: 'acorn', j: 'どんぐりぼうし' }, { id: 'c2', th: 2, acc: 'lamp', j: 'ヘッドライト' },
+  { id: 'c3', th: 3, acc: 'knit', j: 'ニットぼう' }, { id: 'c4', th: 4, acc: 'straw', j: 'むぎわらぼうし' }, { id: 'c5', th: 5, acc: 'horn', j: 'まおうの つの' }
+];
+COSTUME.forEach(c => { c.mat = [[c.th + 'n', 4], [c.th + 'r', 1]]; });
+const CRAFT_FURN = [
+  { id: 'vase', craft: 0, j: '花びん', n: { ko: '꽃병', en: 'vase', zh: '花瓶', fr: 'vase', it: 'vaso' }, r: [126, 112, 14, 22] },
+  { id: 'stool', craft: 1, j: 'きのこの いす', n: { ko: '걸상', en: 'stool', zh: '凳子', fr: 'tabouret', it: 'sgabello' }, r: [150, 118, 18, 16] },
+  { id: 'crystal', craft: 2, j: '水晶', n: { ko: '수정', en: 'crystal', zh: '水晶', fr: 'cristal', it: 'cristallo' }, r: [176, 106, 14, 28] },
+  { id: 'snowman', craft: 3, j: 'ゆきだるま', n: { ko: '눈사람', en: 'snowman', zh: '雪人', fr: 'bonhomme de neige', it: 'pupazzo di neve' }, r: [290, 146, 20, 26] },
+  { id: 'shell', craft: 4, j: '貝がら', n: { ko: '조개껍데기', en: 'seashell', zh: '贝壳', fr: 'coquillage', it: 'conchiglia' }, r: [100, 32, 24, 18] },
+  { id: 'flag', craft: 5, j: '旗', n: { ko: '깃발', en: 'flag', zh: '旗子', fr: 'drapeau', it: 'bandiera' }, r: [252, 20, 20, 40] }
+];
+CRAFT_FURN.forEach(f => { f.p = 10; f.mat = [[f.craft + 'n', 3]]; f.draw = (r, t) => drawCraftFurn(f, r, t); FURN.push(f); });
+function drawCraftFurn(f, [X, Y, w, h], t) {
+  const x = cx, S = (p, col, sh = 0, lw = .9) => toonShape(x, p, col, sh, lw);
+  if (f.id !== 'shell' && f.id !== 'flag') ELL(x, X + w / 2, Y + h, w / 2 + 1, 1.6, '#2b1d3a33');
+  if (f.id === 'vase') { for (const [a, b, c] of [[-4, -6, '#ff7fa8'], [3, -8, '#ffd23f'], [0, -11, '#ff9a3c'], [5, -3, '#b98cff']]) { LINE(x, '#3f8a3e', .8, X + 7, Y + 8, X + 7 + a, Y + 8 + b); S(circleP(X + 7 + a, Y + 8 + b, 2.2), c, 0, .6); } S(P(x => { x.moveTo(X + 3, Y + 8); x.lineTo(X + 11, Y + 8); x.quadraticCurveTo(X + 14, Y + 16, X + 10, Y + h); x.lineTo(X + 4, Y + h); x.quadraticCurveTo(X, Y + 16, X + 3, Y + 8); x.closePath(); }), '#5fb8f0', 1); LINE(x, '#ffffffaa', .7, X + 5, Y + 11, X + 5, Y + 17); }
+  if (f.id === 'stool') { S(rrP(X + 6, Y + 6, 6, h - 6, 1.4), '#fff3dc', 0); S(P(x => x.ellipse(X + 9, Y + 6, 9, 5, 0, Math.PI, 0)), '#e8505b', 1); for (const [a, b] of [[-5, -2], [0, -4], [4, -1.6]]) DOT(x, X + 9 + a, Y + 6 + b, 1.2, '#fff'); }
+  if (f.id === 'crystal') { GLOW(x, X + 7, Y + 12, 18 + Math.sin(t / 500) * 2, '#9fe8ff', '66'); S(rrP(X + 1, Y + h - 5, 12, 5, 1.4), '#8a7bb0', 0); S(POLY(X + 7, Y, X + 12, Y + 9, X + 10, Y + h - 5, X + 4, Y + h - 5, X + 2, Y + 9), '#b9f0ff', 1); LINE(x, '#ffffffcc', .6, X + 7, Y + 2, X + 6, Y + h - 6); S(POLY(X + 2, Y + 12, X + 4, Y + 16, X + 3, Y + h - 5, X, Y + h - 5), '#8fd0ff', 0, .6); }
+  if (f.id === 'snowman') { S(circleP(X + 10, Y + 18, 8), '#ffffff', 1); S(circleP(X + 10, Y + 7, 6), '#ffffff', 0); DOT(x, X + 8, Y + 6, .9, INK); DOT(x, X + 12, Y + 6, .9, INK); S(POLY(X + 10, Y + 8, X + 14, Y + 9, X + 10, Y + 9.6), '#ff9a3c', 0, .4); S(rrP(X + 5, Y - 1, 10, 3, 1), '#e8505b', 0, .6); LINE(x, '#8a5228', .8, X + 3, Y + 15, X - 2, Y + 11); LINE(x, '#8a5228', .8, X + 17, Y + 15, X + 22, Y + 11); }
+  if (f.id === 'shell') { S(P(x => { x.moveTo(X + 2, Y + h); x.quadraticCurveTo(X - 1, Y + 4, X + 12, Y); x.quadraticCurveTo(X + 25, Y + 4, X + 22, Y + h); x.closePath(); }), '#ffc2d1', 1); for (const a of [-7, -3.5, 0, 3.5, 7]) LINE(x, '#e88aa5', .6, X + 12, Y + h - 1, X + 12 + a * 1.4, Y + 3); S(rrP(X + 8, Y + h - 2, 8, 3, 1), '#f7a8bd', 0, .6); }
+  if (f.id === 'flag') { LINE(x, '#8a5228', 1.6, X + 2, Y, X + 2, Y + h); S(circleP(X + 2, Y, 1.6), '#ffd23f', 0, .5); const wv = Math.sin(t / 300) * 1.5; S(P(x => { x.moveTo(X + 3, Y + 2); x.quadraticCurveTo(X + 11, Y + wv, X + 19, Y + 3); x.lineTo(X + 19, Y + 17); x.quadraticCurveTo(X + 11, Y + 15 + wv, X + 3, Y + 18); x.closePath(); }), '#6a3a9a', 1); S(POLY(X + 9, Y + 6, X + 13, Y + 6, X + 11, Y + 13), '#e8505b', 0, .5); }
+}
+// 素材を 手に入れる（まものを たおしたとき）
+async function dropMat(E, kind) {
+  const th = thNow(); let n = 0, r = 0;
+  if (kind === 'boss') { n = 3; r = 2; } else if (kind === 'strong') { n = 2; r = 1; }
+  else { if (Math.random() < (hasAb('mat') ? .7 : .5)) n = 1; if (Math.random() < .05) r = 1; }
+  if (hasAb('mat') && kind) n++;
+  const S = party()[0];
+  if (S.id === 'karasu' && (n || r) && mp >= 1) { mp--; n++; hud(); toast('からすが ひかる 素材を もう1こ 見つけてきた！'); }
+  matAdd(th + 'n', n); matAdd(th + 'r', r);
+  if (hasAb('coin') && E && E.gold) me.coins = (me.coins || 0) + Math.ceil(E.gold * .3);
+  if (hasAb('regen')) heal(2);
+  if (n || r) { store(); toast(`素材：${[n ? `${MATS[th].n}×${n}` : '', r ? `${MATS[th].r}×${r}` : ''].filter(Boolean).join('・')}`); }
+}
+// まちがえた あとの れんぞく
+const comboAfterMiss = () => (hasAb('combo') || (stageBuff && stageBuff.ef === 'combo')) ? Math.floor(combo / 2) : 0;
+// ---------- 料理（宿屋の いぬが 作る。次の ステージ 1回だけ きく） ----------
+let stageBuff = null;
+const RECIPES = [
+  { id: 'yaki', j: 'やき魚', need: { fish: 2 }, ef: 'notime', t: 'さいしょの 3問は 時間せいげん なし' },
+  { id: 'itame', j: 'やさいいため', need: { veg: 2 }, ef: 'combo', t: 'まちがえても れんぞくが 半分 のこる' },
+  { id: 'nabe', j: '魚と やさいの なべ', need: { fish: 1, veg: 1 }, ef: 'guard', t: 'うける ダメージ -30%・わすれの じゅもんを ふせぐ' }
+];
+const foodTxt = () => `魚 ${(me.food || {}).fish || 0}・やさい ${(me.food || {}).veg || 0}`;
+function foodAdd(k, n) { me.food = me.food || {}; me.food[k] = (me.food[k] || 0) + n; }
+const bufEf = ef => !!(stageBuff && stageBuff.ef === ef);
+function noTimeNow() { if (scene === 'battle' && stageBuff && stageBuff.ef === 'notime' && stageBuff.n > 0) { stageBuff.n--; return true; } return false; }
+async function cooking() {
+  while (true) {
+    msgEl.innerHTML = `いぬ「なにを 作ろうか？ 次の ステージに もっていけるよ。」<span class="tr">食材：${foodTxt()}（魚は つり、やさいは カードあわせ・村の人の クイズで もらえる）${me.meal ? `<br>いま もっている 料理：${esc(me.meal.j)}（${esc(me.meal.t)}）` : ''}</span>`;
+    const ok = r => Object.entries(r.need).every(([k, n]) => ((me.food || {})[k] || 0) >= n);
+    const i = await buttons(RECIPES.map(r => `${r.j}${ok(r) ? '' : '（食材が たりない）'}<small>${Object.entries(r.need).map(([k, n]) => (k === 'fish' ? '魚' : 'やさい') + n).join('＋')}：${r.t}</small>`).concat(['もどる']), 'skills');
+    if (i === RECIPES.length) return;
+    const r = RECIPES[i];
+    if (!ok(r)) { sfx('miss'); await say('いぬ「食材が たりないみたい。つりや カードあわせで あつめてきてね。」'); await sleep(800); continue; }
+    if (me.meal) { msgEl.innerHTML = `いま もっている「${esc(me.meal.j)}」と とりかえる？`; if (await buttons(['とりかえる', 'やめる'], 'row') !== 0) continue; }
+    Object.entries(r.need).forEach(([k, n]) => me.food[k] -= n);
+    me.meal = { id: r.id, j: r.j, ef: r.ef, t: r.t }; me.cnt.cook = (me.cnt.cook || 0) + 1; addGen(1); store(); sfx('card');
+    await say(`いぬ「はい、${esc(r.j)}！ おべんとうに して おいたよ。」<span class="tr">次の ステージで きく：${esc(r.t)}</span>`); await sleep(900);
+  }
+}
+// ステージの はじめに 料理を 食べる
+async function eatMeal() {
+  stageBuff = null; if (!me.meal) return;
+  const m = me.meal; me.meal = null; stageBuff = { ...m, n: 3 }; store();
+  sfx('card'); await say(`おべんとうの ${esc(m.j)}を 食べた！<span class="tr">このステージだけ：${esc(m.t)}</span>`); await sleep(500);
+  if (m.ef === 'full') heal(MAXH, MAXM);
+}
+// ---------- 村の 元気（村ごと。住人の おねがい・おつかい・屋台・料理などで たまる） ----------
+const GEN_NEED = [8, 20, 40];
+const GEN_EF = ['', '宿屋が 半額に なる', '道具屋の やくそう・石が 2わり引き、つりで 魚が 1ぴき おまけ', '城の ボス戦で この村の みんなが 応援に くる'];
+const genPts = th => (me.gen || {})[th] || 0;
+const genLv = th => GEN_NEED.filter(n => genPts(th) >= n).length;
+function addGen(n, th = thNow()) {
+  me.gen = me.gen || {}; const l0 = genLv(th); me.gen[th] = genPts(th) + n; const l1 = genLv(th);
+  if (l1 > l0) { sfx('lvup'); toast(`${AREAS[th].name}の 村が 元気に なった！（Lv${l1}）　${GEN_EF[l1]}`); if (_townBg[th]) delete _townBg[th]; }
+}
+const genTxt = (th = thNow()) => { const l = genLv(th); return `村の 元気 Lv${l}${l < 3 ? `（つぎまで ${GEN_NEED[l] - genPts(th)}）` : '（さいこう）'}`; };
+// 元気な 村の かざり（花・旗・ちょうちん）
+const _genDeco = {};
+function drawGenDeco(T, t) {
+  const l = genLv(T.th); if (!l) return;
+  if (!_genDeco[T.th]) { const R = rng(77 + T.th * 7), pts = []; for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) if (T.g[y][x] === 0 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => T.g[y + dy][x + dx] === 1) && !T.F.some(f => Math.abs(f.x - x) <= 1 && Math.abs(f.y - y) <= 1) && R() < .16) pts.push([x * TS + 3 + R() * 10, MY + y * TS + 4 + R() * 9, (R() * 4) | 0]); _genDeco[T.th] = pts; }
+  const C = ['#ff7fa8', '#ffd23f', '#ff9a3c', '#b98cff'];
+  for (const [u, v, c] of _genDeco[T.th]) { LINE(cx, '#3f8a3e', .6, u, v + 3, u, v); DOT(cx, u, v, 1.7, C[c]); DOT(cx, u, v, .7, '#fff8d0'); }
+  if (l >= 2) for (const [hx, , , , hy, hw = 3] of T.HOUSES) { const x0 = hx * TS - 2, x1 = (hx + hw) * TS + 2, y0 = MY + hy * TS - 4; cx.strokeStyle = '#5f3516'; cx.lineWidth = .5; cx.beginPath(); cx.moveTo(x0, y0); cx.quadraticCurveTo((x0 + x1) / 2, y0 + 6, x1, y0); cx.stroke(); for (let k = 1; k < 8; k++) { const q = k / 8, u = x0 + (x1 - x0) * q, v = y0 + 6 * 2 * q * (1 - q) * 1; toonShape(cx, POLY(u - 2, v, u + 2, v, u, v + 4), C[k % 4], 0, .4); } }
+  if (l >= 3) for (const [hx, , , , hy, hw = 3, hh = 2] of T.HOUSES) for (const o of [-6, hw * TS + 6]) { const u = hx * TS + o, v = MY + (hy + hh - 2) * TS + 20, g = .8 + Math.sin(t / 400 + u) * .2; GLOW(cx, u, v, 9 * g, '#ffb347', '55'); toonShape(cx, rrP(u - 2.6, v - 3.5, 5.2, 7, 2.4), '#ff5a3c', 0, .5); LINE(cx, INK, .5, u, v - 5.5, u, v - 3.5); }
+}
+// ---------- かくれた なかま（一部の 住人と 話を かさねると なかまに なる） ----------
+const COMP = {
+  t_fusen: { th: 0, name: '風船リス', need: 5, label: 'ふわり', desc: 'まちがえた あと、風船で つぎの こうげきを 1回 かわす（MP2）',
+    lines: ['風船で 空を とぶの、たのしいよ。カエルくんは どこまで 行ったの？', 'へえ、まものと たたかったんだ！ もっと 聞かせて！', 'ぼくの 風船なら、まものの こうげきも ふわっと よけられるかも…', '空から 見てると、カエルくんが がんばってるの わかるよ。', 'ねえ、こんど いっしょに 行っても いい？'] },
+  t_kanmuri: { th: 0, name: '王さまごっこの 子', need: 4, label: '家来の ついげき', desc: '正解すると ときどき 犬の 家来が ついげき（MP1・ダメージ1.5ばい）',
+    ex: () => [Object.keys(save.cleared).filter(s => save.cleared[s] > 0).length >= 10, 'ステージを 10こ クリアした 勇者なら、家来に…じゃなくて、なかまに なってあげる！'],
+    lines: ['王さまに ぼうけんの 話を して まいれ！', 'ふむふむ。なかなかの 勇者じゃな。', '犬の 家来も、きみの 話が すきみたい。', 'わが 王国の 勇者に ふさわしいか、見きわめて おるぞ。'] },
+  yonin: { th: 1, name: '森の 4人ぐみ', need: 4, label: '4人の 見ぬき', desc: 'まちがえた あと、まちがいを 3つ けす（MP3）',
+    ex: () => [(me.cnt.prev || 0) >= 20, '修練場で 予習を 20こ した 人なら、4人で ついていく！'],
+    lines: ['イチ！ ぼうけんの 話？', 'ニッ！ まものを たおしたの？', 'サン！ ぼくたち、道あんないは とくいなんだ。', 'シー！ …いつか 森の 外に 出て みたいなあ。'] },
+  karasu: { th: 2, name: 'ほら穴の からす', need: 5, label: 'ひかりもの さがし', desc: 'まものを たおすと 素材を もう1こ 見つける（MP1）',
+    ex: () => [me.items.ishi >= 1, 'カア。ひかりの石を 1こ くれたら、ついてって やるよ。', 'ishi'],
+    lines: ['カア。ぼうけんの 話か。聞いて やるよ。', 'ひかる ものを 見つけるのは、おれの とくいわざ。', 'まものが おとす 素材にも、ひかる ものが あるんだぜ。カア。', 'おまえと いると、ひかる ものが 見つかりそうだ。', 'カア…　ここの 洞窟も、ちょっと あきてきた。'] },
+  t_kirin: { th: 3, name: 'バスの キリン', need: 6, label: 'バスで ひとやすみ', desc: 'ピンチで HPを 35% かいふく＋つぎの 問題の 時間 +5びょう（MP2）',
+    ex: () => [(me.cnt.cook || 0) >= 3, '料理を 3回 作った 人の おべんとう、食べて みたいなあ。そしたら バスを 出すよ！'],
+    lines: ['バスの 旅の 話、すき？ ぼうけんの 話、聞かせて。', 'ふぶきの 中を 歩いて きたの？ すごいね。', 'このバス、まだまだ 走れるんだ。', 'あたたかい おべんとうが あれば、どこへ でも 行けるよ。', '山の 上は さむいね。いっしょに 下りない？', 'バスの 席、ひとつ あいてるよ。'] },
+  kumaki: { th: 4, name: 'のんびり クマ', need: 5, label: 'おひるね', desc: 'ピンチで HPを 60% かいふく（MP5）',
+    ex: () => [((me.food || {}).fish || 0) >= 3, 'さかなを 3びき くれたら、元気が 出て ついていけそう…', 'fish'],
+    lines: ['ふあ…　ぼうけんの 話？ ゆっくり 聞くよ。', 'たくさん たたかったんだねえ。', 'おなかが すいたなあ。さかな、すきなんだ。', '海の 風で ねむくなるけど、きみと いると 目が さめる。', 'こんど いっしょに おひるね しよう。'] },
+  t_taiko: { th: 5, name: '太鼓の どうぶつ', need: 7, label: 'リズム', desc: '3れんぞく 以上で こうげき +25%（MP なし）',
+    ex: () => [(me.bestCombo || 0) >= 10, '10れんぞく 正解の リズムを 見せてくれたら、いっしょに 太鼓を ならすよ！'],
+    lines: ['ドン！ ぼうけんの 話？ リズムよく 聞かせて！', 'ドン ドン！ いい 話だね。', 'ことばにも リズムが あるんだ。', 'れんぞくで 正解すると、太鼓みたいに ひびくよ。', '城の まちは にぎやかだけど、外の 世界も 見たい。', 'ドドン！ きみの リズム、すきだな。', 'ぼくの 太鼓、ぼうけんで ならして みたい！'] }
+};
+Object.entries(COMP).forEach(([id, c]) => { c.id = id; c.comp = 1; });
+const compHave = () => Object.keys(me.comp || {}).filter(id => COMP[id]);
+// 住人と 話したとき：前に 話してから たたかっていれば、仲よしが すすむ
+async function bondTalk(f) {
+  const c = COMP[f.spr]; if (!c || (me.comp || {})[f.spr]) return false;
+  me.bond = me.bond || {}; me.bondK = me.bondK || {};
+  const k = me.cnt.kill || 0, b = me.bond[f.spr] || 0, nm = esc(f.t);
+  if (b < c.need) {
+    if (me.bondK[f.spr] === k && b > 0) return false; // まだ たたかって いない：ふつうの 一言
+    me.bond[f.spr] = b + 1; me.bondK[f.spr] = k; store();
+    await say(`<b>${nm}</b>「${esc(c.lines[Math.min(b, c.lines.length - 1)])}」${b + 1 >= 2 ? '<span class="tr">（なんだか なかよく なってきた）</span>' : ''}`);
+    if (b + 1 < c.need) return true;
+    await buttons(['▶ つぎへ']);
+  }
+  const [ok, msg, pay] = c.ex ? c.ex() : [true];
+  if (!ok) { await say(`<b>${nm}</b>「${esc(msg)}」`); return true; }
+  if (pay) {
+    await say(`<b>${nm}</b>「${esc(msg)}」`);
+    const i = await buttons([pay === 'ishi' ? 'ひかりの石を 1こ わたす' : 'さかなを 3びき わたす', 'まだ わたさない'], 'row');
+    if (i !== 0) return true;
+    if (pay === 'ishi') me.items.ishi--; else me.food.fish -= 3;
+  }
+  msgEl.innerHTML = `<b>${nm}</b>が なかまに なりたそうに こちらを 見ている。<span class="tr">じゅもん「${esc(c.label)}」：${esc(c.desc)}</span>`;
+  const j = await buttons(['なかまに する', 'また こんど'], 'row');
+  if (j !== 0) return true;
+  me.comp = me.comp || {}; me.comp[f.spr] = 1; store(); sfx('win'); burst(200, 90, ['#ffd23f', '#fff', '#7dff9b'], 30);
+  await say(`${nm}が なかまに なった！<span class="tr">ギルドの テーブルや 受付で、メガネザルと こうたい できるよ。</span>`);
+  return true;
+}
+async function partySwap() {
+  const list = [ALLIES[0], ...compHave().map(id => COMP[id])], cur = party()[0].id;
+  msgEl.innerHTML = `いっしょに 行く なかまを えらぼう。<span class="tr">いま：${esc(party()[0].name)}${party().length > 1 ? `（とりは いつも いっしょ）` : ''}${compHave().length ? '' : '<br>まだ なかまは メガネザルだけ。村の 人と なかよく なると…？'}</span>`;
+  const i = await buttons(list.map(a => `${a.name}${a.id === cur ? '（いま）' : ''}<small>${esc(a.desc)}</small>`).concat(['もどる']), 'skills');
+  if (i < list.length) { me.ally = list[i].id === 'megane' ? null : list[i].id; store(); sfx('card'); await say(`${esc(list[i].name)}と いっしょに 行く！`); await sleep(600); }
+  return village();
+}
+// ---------- 鍛冶屋（エリアごと）：特殊能力つきの ぶき・ぼうぐ、衣装、家具 ----------
+async function smith() {
+  const th = thNow(), A = AREAS[area];
+  scene = 'shopin'; shopId = 'kajiya'; clearOv(); parts.length = 0; amb.length = 0; hero.vis = false; foe.vis = false; hud(); bgm('title');
+  await say(`かじや「${esc(MATS[th].n)}と ${esc(MATS[th].r)}が あれば、この あたりでしか 作れない ものを 作れるよ。」`);
+  while (true) {
+    me.owned = me.owned || {};
+    const items = SMITH.filter(s => s.th === th), cos = COSTUME.find(c => c.th === th), fu = CRAFT_FURN.find(f => f.craft === th);
+    msgEl.innerHTML = `${esc(A.name.replace(/ \d+$/, ''))}の かじや<span class="tr">コイン ${me.coins || 0}　素材：${esc(MATS[th].n)} ${matHave(th + 'n')}・${esc(MATS[th].r)} ${matHave(th + 'r')}（この あたりの まものが おとす。つよい まもの・ボスは ${esc(MATS[th].r)}も）</span>`;
+    const rows = items.map(s => me.owned[s.id] ? `${s.name}（もっている）<small>${s.k === 'w' ? 'ちから+' + s.atk : 'まもり+' + s.def}・${s.abT}</small>` : `${s.name}（${s.price}コイン）<small>${s.k === 'w' ? 'ぶき　ちから+' + s.atk : 'ぼうぐ　まもり+' + s.def}・${s.abT}<br>素材：${matTxt(s.mat)}</small>`);
+    rows.push(((me.cos_have || {})[cos.id] ? `${cos.j}（もっている）<small>衣装。へやの「きがえ」で つけられる</small>` : `${cos.j}（衣装）<small>素材：${matTxt(cos.mat)}</small>`));
+    rows.push(roomHas(fu.id) ? `${fu.j}（へやに ある）<small>家具</small>` : `${fu.j}（家具・${fu.p}コイン）<small>素材：${matTxt(fu.mat)}</small>`);
+    rows.push('そうびを かえる');
+    const i = await buttons(rows.concat(['村にもどる']), 'skills');
+    if (i === rows.length) return goVil();
+    if (i === rows.length - 1) { await equipMenu(); continue; }
+    const pay = async (cost, mat, fn) => {
+      if ((me.coins || 0) < cost) { sfx('miss'); await say('かじや「コインが たりないね。」'); await sleep(700); return; }
+      if (!matOk(mat)) { sfx('miss'); await say(`かじや「素材が たりないよ。」<span class="tr">${esc(matTxt(mat))}</span>`); await sleep(900); return; }
+      me.coins -= cost; matPay(mat); fn(); store(); hud(); sfx('win'); burst(200, 100, ['#ffd23f', '#ff5a2a', '#fff'], 20);
+    };
+    if (i < items.length) {
+      const s = items[i];
+      if (me.owned[s.id]) { me.gear = me.gear || {}; me.gear[s.k] = s.id; store(); sfx('card'); await say(`${esc(s.name)}を そうびした！`); await sleep(500); continue; }
+      await pay(s.price, s.mat, () => { me.owned[s.id] = 1; me.gear = me.gear || {}; me.gear[s.k] = s.id; });
+      if (me.owned[s.id]) { await say(`カン！ カン！　${esc(s.name)}が できた！　そうびした。<span class="tr">${esc(s.abT)}</span>`); await sleep(800); }
+    } else if (i === items.length) {
+      if ((me.cos_have || {})[cos.id]) { me.cos = cos.id; store(); sfx('card'); await say(`${esc(cos.j)}を つけた！`); await sleep(500); continue; }
+      await pay(0, cos.mat, () => { me.cos_have = me.cos_have || {}; me.cos_have[cos.id] = 1; me.cos = cos.id; });
+      if ((me.cos_have || {})[cos.id]) { await say(`${esc(cos.j)}が できた！ さっそく つけてみた。`); await sleep(800); }
+    } else {
+      if (roomHas(fu.id)) { await say('かじや「へやに かざって あるね。」'); await sleep(600); continue; }
+      await pay(fu.p, fu.mat, () => { me.room = me.room || {}; me.room[fu.id] = 1; me.cnt.furn = (me.cnt.furn || 0) + 1; });
+      if (roomHas(fu.id)) { speak(fName(fu)); await say(`${ko(fName(fu))}（${esc(fu.j)}）が できた！ へやに かざったよ。`); await sleep(900); checkMissions(); }
+    }
+  }
+}
+async function equipMenu() {
+  me.gear = me.gear || {};
+  const ws = [null, ...SMITH.filter(s => s.k === 'w' && (me.owned || {})[s.id])], as = [null, ...SMITH.filter(s => s.k === 'a' && (me.owned || {})[s.id])];
+  const nm = (s, k) => s ? `${s.name}（${k === 'w' ? 'ちから+' + s.atk : 'まもり+' + s.def}）` : (k === 'w' ? `${WEAPONS[me.st.wep].name}（ちから+${WEAPONS[me.st.wep].atk}）` : `${ARMORS[me.st.arm].name}（まもり+${ARMORS[me.st.arm].def}）`);
+  msgEl.innerHTML = `どれを そうびする？<span class="tr">こうげき ${atkOf()}　まもり ${defOf()}</span>`;
+  const rows = [...ws.map(s => `ぶき：${nm(s, 'w')}${(me.gear.w || null) === (s ? s.id : null) ? '（いま）' : ''}${s ? `<small>${s.abT}</small>` : ''}`), ...as.map(s => `ぼうぐ：${nm(s, 'a')}${(me.gear.a || null) === (s ? s.id : null) ? '（いま）' : ''}${s ? `<small>${s.abT}</small>` : ''}`)];
+  const i = await buttons(rows.concat(['もどる']), 'skills');
+  if (i === rows.length) return;
+  if (i < ws.length) me.gear.w = ws[i] ? ws[i].id : null; else me.gear.a = as[i - ws.length] ? as[i - ws.length].id : null;
+  store(); hud(); sfx('card');
+}
+
+// ---------- 店の 中の 質感（木目・かべ紙・じゅうたんの 毛なみ・すす） ----------
+function woodGrain(x, X, Y, w, h, base, R, dens = 1, vert = false, al = .55) {
+  x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip();
+  if (vert) { x.translate(X + w, Y); x.rotate(Math.PI / 2); [X, Y, w, h] = [0, 0, h, w]; }
+  const n = Math.max(2, Math.round(h / 1.7 * dens));
+  for (let i = 0; i < n; i++) {
+    const y0 = Y + R() * h, amp = .3 + R() * .9, fr = .04 + R() * .08, ph = R() * 6, dr = (R() - .5) * 1.2, dark = R() < .7;
+    x.strokeStyle = dark ? shade(base, -34 - (R() * 16 | 0)) : shade(base, 26); x.globalAlpha = al * (dark ? .8 : .6); x.lineWidth = .25 + R() * .3;
+    x.beginPath(); const x0 = X - 4 + R() * w * .3, len = w * (.4 + R() * .7);
+    for (let u = 0; u <= len; u += 2.5) { const yy = y0 + Math.sin((x0 + u) * fr + ph) * amp + dr * u / len; u ? x.lineTo(x0 + u, yy) : x.moveTo(x0 + u, yy); }
+    x.stroke();
+  }
+  x.globalAlpha = al;
+  for (let k = 0; k < Math.round(w * h / 2600 * dens); k++) { // ふし
+    const u = X + 4 + R() * (w - 8), v = Y + 2 + R() * Math.max(1, h - 4), rx = 1.2 + R() * 1.6;
+    for (let r = 0; r < 3; r++) { x.strokeStyle = shade(base, -30 - r * 6); x.lineWidth = .3; x.beginPath(); x.ellipse(u, v, rx + r * 1.3, (rx + r * 1.3) * .45, 0, 0, 7); x.stroke(); }
+    x.fillStyle = shade(base, -55); x.beginPath(); x.ellipse(u, v, rx * .6, rx * .3, 0, 0, 7); x.fill();
+  }
+  x.globalAlpha = 1; x.restore();
+}
+function fluffRug(x, a, b, rx, ry, R, n = 1600) {
+  x.save(); x.beginPath(); x.ellipse(a, b, rx, ry, 0, 0, 7); x.clip();
+  for (let i = 0; i < n; i++) {
+    const t = R() * 6.283, r = Math.sqrt(R()), u = a + Math.cos(t) * rx * r, v = b + Math.sin(t) * ry * r, q = R(), l = .7 + R() * 1.1, d = (R() - .5) * 1.6;
+    x.strokeStyle = q < .45 ? '#ffffff38' : q < .85 ? '#2b1d3a1f' : '#ffffff60'; x.lineWidth = .35 + R() * .25;
+    x.beginPath(); x.moveTo(u, v); x.quadraticCurveTo(u + d * .5, v - l * .6, u + d, v - l); x.stroke();
+  }
+  x.fillStyle = VGRAD(x, b - ry, b + ry, ['#ffffff30', '#ffffff00', '#2b1d3a2a']); x.fillRect(a - rx, b - ry, rx * 2, ry * 2);
+  x.restore();
+  // ふさ（左右の はし）
+  for (const m of [-1, 1]) for (let k = -5; k <= 5; k++) { const v = b + k * ry / 6.5, u = a + m * rx * Math.sqrt(Math.max(0, 1 - ((v - b) / ry) ** 2)); LINE(x, '#fff3cf', .7, u, v, u + m * (2.6 + R() * 1.2), v + (R() - .5) * .8); DOT(x, u + m * 3.6, v, .35, '#e8d8b0'); }
+}
+function wallTex(x, R, y0, y1, dark) {
+  x.save(); x.beginPath(); x.rect(0, y0, W, y1 - y0); x.clip();
+  for (let i = 0; i < 900; i++) DOT(x, R() * W, y0 + R() * (y1 - y0), .25 + R() * .45, R() < .5 ? '#ffffff22' : '#3a241414');
+  for (let i = 0; i < 70; i++) { const u = R() * W, v = y0 + R() * (y1 - y0); LINE(x, '#3a24140f', .3, u, v, u + (R() - .5) * .6, v + 4 + R() * 8); }
+  for (let i = 0; i < 5; i++) { const u = R() * W, v = y1 - 6 - R() * 14; GLOW(x, u, v, 10 + R() * 12, '#7a5a3a', '14'); }
+  x.fillStyle = VGRAD(x, y1 - 14, y1, ['#3a241400', '#3a241428']); x.fillRect(0, y1 - 14, W, 14);
+  for (const u of [0, W]) GLOW(x, u, y0, 60, dark ? '#1e1620' : '#5a3a20', dark ? '55' : '22');
+  x.restore();
+}
+// かべ・はり・腰板・ゆか・じゅうたん（家具を かく 前）
+function texRoomBase(x, id, R) {
+  const dark = id === 'kajiya';
+  wallTex(x, R, 7, 86, dark);
+  woodGrain(x, 0, 0, W, 7, '#8a5a2e', R, 1.2);
+  woodGrain(x, 0, 88, W, 20, '#b5814a', R, 1.1);
+  for (let u = 0; u < W; u += 16) { LINE(x, '#ffffff33', .5, u + 3.4, 104.6, u + 12.6, 104.6); LINE(x, '#5f3a1c55', .5, u + 13.2, 92.4, u + 13.2, 104.4); }
+  // ゆか：じゅうたんの ところは よけて 木目
+  x.save(); x.beginPath(); x.rect(0, 108, W, H - 108); x.ellipse(160, 162, 93, 15, 0, 0, 7); x.clip('evenodd');
+  woodGrain(x, 0, 108, W, H - 108, '#c4935a', R, 1.3);
+  for (let i = 0; i < 14; i++) { const u = R() * W, v = 112 + R() * (H - 116); ELL(x, u, v, 8 + R() * 14, .6 + R() * .6, '#ffffff1c'); } // すりへった つや
+  for (let i = 0; i < 40; i++) { const u = R() * W, v = 110 + R() * (H - 112); LINE(x, '#5f3a1c33', .3, u, v, u + 2 + R() * 4, v + (R() - .5)); } // ひっかき きず
+  x.fillStyle = VGRAD(x, 108, 118, ['#2b1d3a30', '#2b1d3a00']); x.fillRect(0, 108, W, 10);
+  x.restore();
+  // じゅうたんの 毛なみ・ふさ・かげ
+  ELL(x, 161, 166, 94, 14, '#2b1d3a22');
+  fluffRug(x, 160, 162, 92, 14, R);
+}
+// すすで よごれた かじや（家具の あとに うすく かさねる）
+function texSoot(x, R) {
+  x.save(); x.beginPath(); x.rect(0, 0, W, 108); x.clip();
+  x.fillStyle = '#2a181014'; x.fillRect(0, 0, W, 108);
+  GLOW(x, 47, 16, 56, '#1e1620', '66'); GLOW(x, 47, 70, 30, '#1e1620', '40'); GLOW(x, 100, 30, 16, '#1e1620', '40'); GLOW(x, 220, 30, 16, '#1e1620', '40');
+  for (let i = 0; i < 12; i++) { const u = R() * W, w = 10 + R() * 30; x.fillStyle = VGRAD(x, 7, 7 + 10 + R() * 20, ['#1e162050', '#1e162000']); x.fillRect(u, 7, w, 30); }
+  for (let i = 0; i < 26; i++) { const u = R() * W, v = 7 + R() * 6; LINE(x, '#1e162033', .5 + R() * .6, u, v, u + (R() - .5), v + 6 + R() * 22); } // たれた すす
+  for (let i = 0; i < 260; i++) { const u = 10 + R() * 90, v = 8 + R() * 96; DOT(x, u, v, .3 + R() * .5, '#1e16202a'); }
+  x.restore();
+  // ゆかの こげあと・はい・すすの 足あと
+  x.save(); x.beginPath(); x.rect(0, 108, W, H - 108); x.clip();
+  GLOW(x, 48, 114, 34, '#1e1620', '55'); ELL(x, 48, 112, 26, 5, '#1e162033');
+  for (let i = 0; i < 220; i++) { const t = R() * 6.283, r = R() * 40; DOT(x, 48 + Math.cos(t) * r * 1.4, 113 + Math.abs(Math.sin(t)) * r * .35, .3 + R() * .5, R() < .6 ? '#8a8296aa' : '#2b2b3388'); }
+  for (let k = 0; k < 5; k++) { const u = 78 + k * 16, v = 150 - k * 6 + (k % 2) * 4; ELL(x, u, v, 2.4, 1.4, '#1e162040'); for (const o of [-2, 0, 2]) DOT(x, u + o, v - 2.2, .7, '#1e162040'); }
+  for (let i = 0; i < 80; i++) DOT(x, R() * W, 110 + R() * (H - 110), .3 + R() * .4, '#1e162026');
+  x.restore();
+}
+// カウンター（まえの 板）
+function texCounter(y, id, R) {
+  woodGrain(y, 76, 104, 168, 34, '#9a6a3a', R, 1.3);
+  LINE(y, '#ffffff55', .8, 78, 105.2, 242, 105.2);
+  for (let i = 0; i < 16; i++) { const u = 80 + R() * 160, v = 106 + R() * 4; LINE(y, '#5f3a1c44', .3, u, v, u + 3 + R() * 6, v + (R() - .5) * .8); }
+  for (let u = 82; u < 240; u += 27) for (const [a, b] of [[u + 1.6, 114.6], [u + 19.4, 114.6], [u + 1.6, 130.4], [u + 19.4, 130.4]]) DOT(y, a, b, .45, '#4a2e14');
+  if (id === 'kajiya') { y.save(); y.beginPath(); y.rect(76, 104, 168, 34); y.clip(); GLOW(y, 96, 120, 30, '#1e1620', '40'); for (let i = 0; i < 70; i++) DOT(y, 76 + R() * 168, 104 + R() * 34, .3 + R() * .5, '#1e162030'); y.restore(); }
+}
+
+// ---------- ギルド（2027-01-01）：なかまの へんせい・いらいボード・おつかい・なかよし帳・せかいの石碑・カードあわせ。中は 歩ける ----------
+// 村の 大きい たてもの（5×3マス）
+function dGuild(x, hx, hy, R) {
+  const L = hx * TS + 1, w = 78, C = L + w / 2, bot = MY + (hy + 3) * TS - 2, m1 = bot - 19, top = bot - 41, rt = top - 17, roof = '#3f7a5a', wood = '#8a5228', wl = '#fff0cf';
+  x.fillStyle = '#1d3a2a44'; x.beginPath(); x.ellipse(C + 3, bot + .5, w / 2 + 5, 4, 0, 0, 7); x.fill();
+  // えんとつ
+  toonShape(x, rrP(L + 60, rt - 3, 6, 14, .5), '#b8604a', .8, .8); for (let i = 0; i < 4; i++) LINE(x, '#7d3a2c', .35, L + 60.5, rt + i * 2.6, L + 65.5, rt + i * 2.6); toonShape(x, rrP(L + 59, rt - 4.5, 8, 2.4, .6), '#d98a6c', 0, .7);
+  // 2かい：しっくいと 木の わく
+  toonShape(x, rrP(L + 3, top, w - 6, m1 - top + 1, 1), wl, 1.2);
+  x.save(); rrP(L + 3.6, top, w - 7.2, m1 - top, 1)(x); x.clip(); for (let i = 0; i < 44; i++) { const a = L + R() * w, b = top + R() * 22; LINE(x, '#e3c795', .4, a, b, a + 1.5 + R() * 2.5, b); } x.fillStyle = '#00000022'; x.fillRect(L, top, w, 4); x.restore();
+  const beam = (a, b, ww, hh) => { toonShape(x, rrP(a, b, ww, hh, .4), wood, 0, .6); woodGrain(x, a, b, ww, hh, wood, R, 2.5, hh > ww); };
+  for (const u of [L + 3, L + 25, L + w - 27.4, L + w - 5.4]) beam(u, top, 2.4, m1 - top);
+  beam(L + 3, top, w - 6, 2.2); beam(L + 3, m1 - 2.2, w - 6, 2.4);
+  for (const [a, b, c2, d] of [[L + 5.4, m1 - 2, L + 12, top + 2], [L + w - 5.4, m1 - 2, L + w - 12, top + 2]]) { LINE(x, INK, 2.2, a, b, c2, d); LINE(x, wood, 1.3, a, b, c2, d); }
+  const win = (a, b, ww, hh) => { toonShape(x, rrP(a - 1, b - 1, ww + 2, hh + 2, .8), '#b8783c', 0, .7); x.fillStyle = VGRAD(x, b, b + hh, ['#fff3b0', '#ffc65c']); x.fillRect(a, b, ww, hh); LINE(x, '#7a4a20', .6, a + ww / 2, b, a + ww / 2, b + hh); LINE(x, '#7a4a20', .6, a, b + hh / 2, a + ww, b + hh / 2); x.fillStyle = '#ffffff88'; x.fillRect(a + .6, b + .6, ww / 2 - 1.2, 1); };
+  for (const a of [L + 13, L + w - 20]) { win(a, top + 5, 7, 8); toonShape(x, rrP(a - 1, top + 14, 9, 2, .5), '#a0612b', 0, .5); for (let i = 0; i < 4; i++) DOT(x, a + .2 + i * 2.2, top + 13.6, .9, ['#ff7f9b', '#fff', '#ffd23f', '#3f9a48'][i]); }
+  // 1かい：石づみ
+  toonShape(x, rrP(L + 1, m1, w - 2, bot - m1, 1), '#c3bccb', 1.2);
+  x.save(); rrP(L + 1.6, m1, w - 3.2, bot - m1 - .6, 1)(x); x.clip();
+  for (let r = 0; r < 5; r++) for (let a = L - (r % 2) * 4; a < L + w; a += 8) { const v = m1 + r * 4; toonShape(x, rrP(a + .3, v + .3, 7.4, 3.6, 1), shade('#b0a6bd', (R() * 30 | 0) - 15), 0, .4); x.fillStyle = '#ffffff55'; x.fillRect(a + 1.2, v + 1, 3, .5); }
+  x.fillStyle = '#00000022'; x.fillRect(L, m1, w, 3); x.restore();
+  // 1かいの アーチまど
+  for (const a of [L + 8, L + w - 18]) {
+    toonShape(x, P(x => { x.moveTo(a, m1 + 15); x.lineTo(a, m1 + 7); x.arc(a + 5, m1 + 7, 5, Math.PI, 0); x.lineTo(a + 10, m1 + 15); x.closePath(); }), '#8a5228', .8);
+    x.save(); P(x => { x.moveTo(a + 1, m1 + 14); x.lineTo(a + 1, m1 + 7); x.arc(a + 5, m1 + 7, 4, Math.PI, 0); x.lineTo(a + 9, m1 + 14); x.closePath(); })(x); x.clip(); x.fillStyle = VGRAD(x, m1 + 2, m1 + 15, ['#fff3b0', '#ffb84c']); x.fillRect(a, m1, 10, 16); x.restore();
+    LINE(x, '#7a4a20', .6, a + 5, m1 + 2.5, a + 5, m1 + 14.4); LINE(x, '#7a4a20', .5, a + 1, m1 + 9, a + 9, m1 + 9);
+  }
+  // たれまく
+  for (const a of [C - 16, C + 12]) { toonShape(x, POLY(a, m1 + 1, a + 4, m1 + 1, a + 4, m1 + 12, a + 2, m1 + 10, a, m1 + 12), '#3f7a5a', .5, .6); LINE(x, '#e8c560', .4, a + .5, m1 + 2.4, a + 3.5, m1 + 2.4); DOT(x, a + 2, m1 + 6, 1, '#e8c560'); }
+  // 大きな とびら
+  toonShape(x, P(x => { x.moveTo(C - 7.5, bot); x.lineTo(C - 7.5, bot - 9); x.arc(C, bot - 9, 7.5, Math.PI, 0); x.lineTo(C + 7.5, bot); x.closePath(); }), '#8a7d96', 1, .9);
+  toonShape(x, P(x => { x.moveTo(C - 6, bot); x.lineTo(C - 6, bot - 9); x.arc(C, bot - 9, 6, Math.PI, 0); x.lineTo(C + 6, bot); x.closePath(); }), '#a0612b', .5, .6);
+  woodGrain(x, C - 6, bot - 15, 12, 15, '#a0612b', R, 2.5, true);
+  LINE(x, '#6b3c18', .6, C, bot - 15, C, bot); for (const v of [bot - 11, bot - 4.5]) LINE(x, '#4b4458', .9, C - 5.8, v, C + 5.8, v);
+  for (const o of [-1.8, 1.8]) { x.strokeStyle = '#c9a03b'; x.lineWidth = .6; x.beginPath(); x.arc(C + o, bot - 7.4, 1, 0, 7); x.stroke(); }
+  toonShape(x, rrP(C - 11, bot - .6, 22, 2.6, .9), '#c3bccb', 0, .7); LINE(x, '#ffffff99', .5, C - 9, bot + .2, C + 8, bot + .2);
+  // 屋根
+  const RP = P(x => { x.moveTo(L - 4, top + 2.5); x.lineTo(L + 7, rt); x.lineTo(L + w - 7, rt); x.lineTo(L + w + 4, top + 2.5); x.closePath(); });
+  const tiles = (path, col, y0, hh) => { x.save(); path(x); x.clip(); const rows = 6, rh = hh / rows; for (let r = 0; r < rows; r++) for (let a = L - 6 + (r % 2 ? 2.2 : 0); a < L + w + 6; a += 4.4) { const b = y0 + r * rh; x.fillStyle = shade(col, (R() * 34 | 0) - 14); x.beginPath(); x.moveTo(a, b - 1); x.lineTo(a, b + rh * .5); x.quadraticCurveTo(a + 2.2, b + rh * 1.35, a + 4.4, b + rh * .5); x.lineTo(a + 4.4, b - 1); x.closePath(); x.fill(); x.strokeStyle = shade(col, -75); x.lineWidth = .4; x.stroke(); LINE(x, '#ffffff55', .4, a + 1, b + .7, a + 1, b + rh * .5); } const sh = x.createLinearGradient(L, 0, L + w, 0); sh.addColorStop(0, '#ffffff30'); sh.addColorStop(.5, '#ffffff00'); sh.addColorStop(1, '#1a103038'); x.fillStyle = sh; x.fillRect(L - 6, y0 - 12, w + 12, hh + 14); x.restore(); };
+  toonShape(x, RP, roof, 1.3); tiles(RP, roof, rt, 19.5); RP(x); x.strokeStyle = INK; x.lineWidth = LW; x.stroke(); toonShape(x, rrP(L + 5.5, rt - 1.8, w - 11, 3, 1.4), shade(roof, 24), 0, .8);
+  // まんなかの 三角屋根と エンブレム
+  const GP = POLY(C - 16, top + 3, C, rt - 9, C + 16, top + 3);
+  toonShape(x, GP, shade(roof, 10), 1.2); tiles(GP, shade(roof, 10), rt - 9, 28); GP(x); x.strokeStyle = INK; x.lineWidth = LW; x.stroke();
+  toonShape(x, POLY(C - 9, top + 1.5, C, rt - 2, C + 9, top + 1.5), wl, .8); woodGrain(x, C - 9, rt - 2, 18, top - rt + 3, '#e8d4a8', R, 1.4);
+  guildEmblem(x, C, top - 6, .62);
+  // 旗
+  for (const [a, dir] of [[L + 3, 1], [L + w - 3, -1]]) { LINE(x, INK, 1.4, a, top + 2, a, rt - 11); LINE(x, '#c9935a', .8, a, top + 2, a, rt - 11); DOT(x, a, rt - 11.6, 1.1, '#e8c560'); toonShape(x, P(x => { x.moveTo(a, rt - 10.6); x.quadraticCurveTo(a + dir * 6, rt - 12, a + dir * 11, rt - 8); x.quadraticCurveTo(a + dir * 6, rt - 6, a, rt - 4.6); x.closePath(); }), dir > 0 ? '#3f7a5a' : '#e8c560', .6, .7); }
+  // 名前の 看板（2かいの まんなか）
+  x.font = '900 6px "M PLUS Rounded 1c", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const tw = x.measureText('ギルド').width + 10, sy = top + 6;
+  toonShape(x, rrP(C - tw / 2, sy, tw, 9.5, 1.6), '#f3cf8e', .8, .9); LINE(x, '#cf9f58', .35, C - tw / 2 + 2, sy + 1.6, C + tw / 2 - 4, sy + 1.6); LINE(x, '#cf9f58', .35, C - tw / 2 + 4, sy + 8, C + tw / 2 - 2, sy + 8); x.fillStyle = INK; x.fillText('ギルド', C, sy + 5);
+  // 小物：ランプ・たる・木ばこ・はりがみ
+  for (const a of [C - 10.5, C + 10.5]) { GLOW(x, a, bot - 12, 7, '#ffe58a', 'aa'); toonShape(x, rrP(a - 1.3, bot - 14, 2.6, 3.4, .7), '#ffe58a', .4, .6); }
+  toonShape(x, rrP(L + 1, bot - 7, 6, 8, 1.6), '#b8783c', .5, .7); for (const o of [-5.4, -1.2]) LINE(x, '#5a5566', .7, L + 1.2, bot + o, L + 6.8, bot + o);
+  toonShape(x, rrP(L + w - 8, bot - 6, 7, 6, .5), '#c48a52', .5, .7); LINE(x, '#8a5228', .4, L + w - 8, bot - 6, L + w - 1, bot); LINE(x, '#8a5228', .4, L + w - 1, bot - 6, L + w - 8, bot);
+  toonShape(x, rrP(L + w - 17, m1 + 4, 7, 8, .5), '#fff8e6', .4, .5); for (let i = 0; i < 3; i++) LINE(x, '#8a7a9a', .35, L + w - 16, m1 + 6.4 + i * 1.8, L + w - 11.5, m1 + 6.4 + i * 1.8); DOT(x, L + w - 13.5, m1 + 4.4, .7, '#e8505b');
+}
+// ギルドの しるし（たてと 剣と 葉っぱ）
+function guildEmblem(x, a, b, s) {
+  LINE(x, INK, 2 * s, a - 6 * s, b + 6 * s, a + 6 * s, b - 6 * s); LINE(x, INK, 2 * s, a + 6 * s, b + 6 * s, a - 6 * s, b - 6 * s);
+  LINE(x, '#dfe6f2', 1.1 * s, a - 6 * s, b + 6 * s, a + 6 * s, b - 6 * s); LINE(x, '#dfe6f2', 1.1 * s, a + 6 * s, b + 6 * s, a - 6 * s, b - 6 * s);
+  toonShape(x, P(x => { x.moveTo(a - 4.6 * s, b - 5 * s); x.lineTo(a + 4.6 * s, b - 5 * s); x.quadraticCurveTo(a + 5 * s, b + 2 * s, a, b + 6 * s); x.quadraticCurveTo(a - 5 * s, b + 2 * s, a - 4.6 * s, b - 5 * s); x.closePath(); }), '#e8c560', .7 * s, .8);
+  toonShape(x, P(x => x.ellipse(a, b, 1.7 * s, 3.2 * s, .5, 0, 7)), '#6ab04c', 0, .4); LINE(x, '#3f7a5a', .4 * s, a - 1 * s, b + 2.2 * s, a + 1 * s, b - 2.2 * s);
+}
+
+// ---- ギルドの 中（20×11マス。上の 3だんは かべ、下の まんなかが 出口）
+const GUILD_W = 20, GUILD_H = 11;
+let guildBack = false, guildPos = null, _guildBg = null;
+const guildSeats = () => [...(me.ally ? ['megane'] : []), ...compHave().filter(id => id !== me.ally)].slice(0, 6);
+const seatInfo = id => id === 'megane' ? ALLIES[0] : COMP[id];
+const GF = [
+  ...[1, 2, 3, 4].map(x => ({ x, y: 2, k: 'mis', t: 'いらいボード（ミッション）' })),
+  { x: 6, y: 2, k: 'req', t: '村の人の おねがい' },
+  ...[8, 9, 10, 11].map(x => ({ x, y: 4, k: 'desk', t: '受付（かたつむり）' })),
+  { x: 13, y: 4, k: 'book', t: 'なかよし帳' },
+  { x: 1, y: 6, k: 'world', t: 'せかいの石碑' },
+  { x: 4, y: 7, k: 'match', t: 'カードあわせ' },
+  ...[13, 14, 15, 16, 17, 18].map(x => ({ x, y: 7, k: 'party', t: 'なかまの テーブル' })),
+  ...[0, 1, 2, 3, 4, 5].map(i => ({ x: 13 + i, y: 6, k: 'sit', i, t: () => (seatInfo(guildSeats()[i]) || {}).name || '', if: () => !!guildSeats()[i] }))
+];
+const guildF = (x, y) => GF.find(f => f.x === x && f.y === y && (!f.if || f.if()));
+function guildTile(x, y) {
+  if (x < 0 || y < 0 || x >= GUILD_W || y >= GUILD_H) return 2;
+  if (guildF(x, y)) return 0;
+  if (y <= 2) return 2;
+  if (y === 3 && ((x >= 8 && x <= 11) || (x >= 15 && x <= 18) || x === 0 || x === 19)) return 2;
+  if (y === 6 && x >= 13) return 2; // あいている ベンチ
+  if (y === 7 && (x === 3 || x === 5)) return 2; // いす
+  if (x === 19 && y === 9) return 2; // たる
+  return 0;
+}
+function makeGuildBg() {
+  const [c, x] = mkHi(W, H), R = rng(777), LY = {};
+  const lay = ty => (LY[ty] || (LY[ty] = mkHi(W, H)))[1];
+  // かべ紙・腰板・天じょうの はり
+  x.fillStyle = '#ecdcc0'; x.fillRect(0, 0, W, 50); for (let u = 0; u < W; u += 20) { x.fillStyle = '#e2cca8'; x.fillRect(u, 0, 10, 36); }
+  wallTex(x, R, 4, 36, false);
+  for (let u = 0; u < W; u += 16) { toonShape(x, rrP(u, 36, 16, 14, .5), '#b5814a', 0, .5); x.strokeStyle = '#8a5a2e'; x.lineWidth = .5; x.strokeRect(u + 3, 39, 10, 8); LINE(x, '#d9aa70', .4, u + 3.5, 39.6, u + 12.5, 39.6); }
+  woodGrain(x, 0, 36, W, 14, '#b5814a', R, 1.1); toonShape(x, rrP(-2, 34.5, W + 4, 2.6, 1), '#c9935a', 0, .6);
+  planks(x, 0, 0, W, 5, 5, '#8a5a2e', R, 80); woodGrain(x, 0, 0, W, 5, '#8a5a2e', R, 1.2); LINE(x, INK, .8, 0, 5, W, 5);
+  // ゆか（木目・つや・きず）
+  planks(x, 0, 50, W, H - 50, 12, '#c4935a', R, 58); LINE(x, INK, 1, 0, 50, W, 50);
+  x.save(); x.beginPath(); x.rect(0, 50, W, H - 50); x.ellipse(160, 120, 58, 20, 0, 0, 7); x.clip('evenodd');
+  woodGrain(x, 0, 50, W, H - 50, '#c4935a', R, 1.3);
+  for (let i = 0; i < 16; i++) ELL(x, R() * W, 56 + R() * (H - 60), 8 + R() * 14, .6 + R() * .6, '#ffffff1c');
+  for (let i = 0; i < 50; i++) { const u = R() * W, v = 54 + R() * (H - 56); LINE(x, '#5f3a1c33', .3, u, v, u + 2 + R() * 4, v + (R() - .5)); }
+  x.restore(); x.fillStyle = VGRAD(x, 50, 62, ['#2b1d3a44', '#2b1d3a00']); x.fillRect(0, 50, W, 12);
+  // じゅうたん（ふかふか）
+  ELL(x, 161, 124, 60, 20, '#2b1d3a22'); toonShape(x, P(x => x.ellipse(160, 120, 58, 20, 0, 0, 7)), '#3f7a5a', 0, 1);
+  for (const [k, col] of [[.9, '#e8c560'], [.84, '#3f7a5a'], [.5, '#f3e6c4'], [.44, '#3f7a5a']]) ELL(x, 160, 120, 58 * k, 20 * k, col);
+  fluffRug(x, 160, 120, 58, 20, R, 1400); guildEmblem(x, 160, 120, .7);
+  // 出口の マット
+  toonShape(x, rrP(146, 163, 28, 13, 2), '#b8483a', .8); toonShape(x, rrP(149, 165.5, 22, 8, 1.5), '#d9695a', 0, .5); for (let u = 147; u < 174; u += 2) { LINE(x, '#f3e6c4', .4, u, 176, u, 178); }
+  x.font = '900 6px "M PLUS Rounded 1c", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff3cf'; x.fillText('▼ でぐち', 160, 169.6);
+  // かんばん
+  LINE(x, INK, .8, 142, 5, 142, 8); LINE(x, INK, .8, 178, 5, 178, 8); toonShape(x, rrP(132, 7, 56, 13, 3), '#a0612b', 1); toonShape(x, rrP(134.5, 9, 51, 9, 2.4), '#3f7a5a', 0, .7); x.font = '900 7px "M PLUS Rounded 1c", sans-serif'; x.fillStyle = '#fff3cf'; x.fillText('ギルド', 160, 13.8);
+  // 受付の うしろの たな（まきもの・水晶）
+  for (const v of [24, 33]) { toonShape(x, rrP(134, v, 52, 2.4, .5), '#a0612b', 0, .6); woodGrain(x, 134, v, 52, 2.4, '#a0612b', R, 2); }
+  for (let i = 0; i < 7; i++) { const u = 137 + i * 7; if (i === 3) continue; toonShape(x, rrP(u, 19.6, 5, 4.4, 2), ['#f2e2b8', '#fff8e6', '#e8d4a8'][i % 3], .4, .5); LINE(x, '#c9503b', .5, u + 2.5, 19.8, u + 2.5, 23.8); }
+  toonShape(x, circleP(160, 21, 3.2), '#b9a2f2', .5, .6); DOT(x, 159, 20, .9, '#ffffffcc'); for (let i = 0; i < 5; i++) toonShape(x, rrP(136 + i * 10, 28.6, 7, 4.4, .6), ['#e8505b', '#4fa3e8', '#6ab04c', '#ffd23f', '#9b6fc4'][i], 0, .5);
+  // たれまく
+  for (const u of [120, 200]) { LINE(x, '#6b3c18', 1, u - 7, 18, u + 7, 18); const bp = POLY(u - 6, 18, u + 6, 18, u + 6, 44, u, 40, u - 6, 44); toonShape(x, bp, '#3f7a5a', .9); x.save(); bp(x); x.clip(); x.fillStyle = VGRAD(x, 18, 44, ['#ffffff22', '#00000000', '#00000030']); x.fillRect(u - 6, 18, 12, 26); for (let v = 19; v < 44; v += 1) LINE(x, '#2f5a44', .15, u - 6, v, u + 6, v); x.restore(); LINE(x, '#e8c560', .6, u - 5, 20.5, u + 5, 20.5); LINE(x, '#e8c560', .6, u - 5, 37, u + 5, 37); guildEmblem(x, u, 29, .55); DOT(x, u - 7, 18, 1, '#c9a03b'); DOT(x, u + 7, 18, 1, '#c9a03b'); }
+  // いらいボード（左の かべ）
+  toonShape(x, rrP(14, 8, 68, 40, 2), '#8a5228', 1.2); woodGrain(x, 14, 8, 68, 40, '#8a5228', R, 2);
+  toonShape(x, rrP(18, 14, 60, 30, 1), '#c98f52', .6); x.save(); rrP(18, 14, 60, 30, 1)(x); x.clip(); for (let i = 0; i < 420; i++) DOT(x, 18 + R() * 60, 14 + R() * 30, .2 + R() * .3, R() < .5 ? '#8a5a2e66' : '#f0c08a66'); x.restore();
+  toonShape(x, rrP(34, 4, 28, 8, 1.5), '#a0612b', .8); x.font = '900 6px "M PLUS Rounded 1c", sans-serif'; x.fillStyle = '#fff3cf'; x.fillText('いらい', 48, 8.4);
+  [[21, 16, 11, 13, -.08], [34, 17, 10, 10, .06], [46, 15, 11, 14, -.04], [60, 16, 12, 11, .07], [22, 30, 10, 12, .05], [35, 29, 12, 13, -.06], [50, 31, 10, 11, .03], [63, 29, 11, 13, -.08]].forEach(([u, v, ww, hh, rot], i) => {
+    x.save(); x.translate(u + ww / 2, v + hh / 2); x.rotate(rot); toonShape(x, rrP(-ww / 2, -hh / 2, ww, hh, .5), ['#fff8e6', '#fff2b8', '#e6f2ff', '#ffe6ea'][i % 4], .4, .5);
+    x.fillStyle = '#8a6a4022'; x.fillRect(-ww / 2, hh / 2 - 2.4, ww, 2.4);
+    const mon = i % 3 === 0; if (mon) { toonShape(x, circleP(0, -hh / 2 + 4.4, 2.4), ['#9b6fc4', '#6ab04c', '#e8505b'][i % 3 ? 1 : (i / 3 | 0) % 3], .3, .4); DOT(x, -.8, -hh / 2 + 4, .4, INK); DOT(x, .8, -hh / 2 + 4, .4, INK); }
+    for (let k = 0; k < Math.floor((hh - (mon ? 8 : 3)) / 2.4); k++) LINE(x, '#8a7a9a', .3, -ww / 2 + 1.6, -hh / 2 + (mon ? 8.4 : 3.4) + k * 2.4, -ww / 2 + 1.6 + (ww - 3.2) * (.5 + R() * .5), -hh / 2 + (mon ? 8.4 : 3.4) + k * 2.4);
+    if (i % 4 === 1) { x.fillStyle = '#e8505b'; x.font = '900 4px sans-serif'; x.fillText('★', ww / 2 - 2.4, hh / 2 - 2.4); }
+    DOT(x, 0, -hh / 2 + .9, 1, ['#e8505b', '#4fa3e8', '#ffd23f'][i % 3]); DOT(x, -.3, -hh / 2 + .6, .35, '#ffffffaa'); x.restore();
+  });
+  // 村の人の おねがい（小さな ボード）
+  toonShape(x, rrP(93, 14, 22, 30, 1.5), '#8a5228', 1); woodGrain(x, 93, 14, 22, 30, '#8a5228', R, 2); toonShape(x, rrP(95.5, 18, 17, 24, 1), '#f3e2b8', .5);
+  toonShape(x, POLY(90, 17, 104, 9, 118, 17), '#e8505b', .8); for (let i = 0; i < 3; i++) { toonShape(x, rrP(97, 20 + i * 7, 14, 5.6, .5), '#fffaf0', .4, .5); LINE(x, '#b0a6bd', .4, 97.4, 20.4 + i * 7, 104, 23.4 + i * 7); LINE(x, '#b0a6bd', .4, 110.6, 20.4 + i * 7, 104, 23.4 + i * 7); DOT(x, 104, 23.6 + i * 7, .8, '#e8505b'); }
+  // だんろ（右）
+  toonShape(x, rrP(238, 6, 68, 60, 2), '#a89fb5', 1.2);
+  x.save(); rrP(238, 6, 68, 60, 2)(x); x.clip(); for (let r = 0; r < 10; r++) for (let a = 238 - (r % 2) * 5; a < 308; a += 10) { const v = 6 + r * 6; toonShape(x, rrP(a + .4, v + .4, 9.2, 5.2, 1.2), shade('#b0a6bd', (R() * 36 | 0) - 18), 0, .45); x.fillStyle = '#ffffff40'; x.fillRect(a + 1.4, v + 1.2, 4, .5); } x.restore();
+  toonShape(x, P(x => { x.moveTo(255, 66); x.lineTo(255, 48); x.arc(272, 48, 17, Math.PI, 0); x.lineTo(289, 66); x.closePath(); }), '#8a7d96', 1);
+  toonShape(x, P(x => { x.moveTo(258, 66); x.lineTo(258, 48); x.arc(272, 48, 14, Math.PI, 0); x.lineTo(286, 66); x.closePath(); }), '#2a1a14', .8);
+  GLOW(x, 272, 38, 20, '#1e1620', '66'); for (let i = 0; i < 60; i++) DOT(x, 256 + R() * 32, 8 + R() * 22, .3 + R() * .5, '#1e162033');
+  for (const [a, b, c2, d] of [[260, 62, 284, 60], [262, 59, 282, 63]]) { LINE(x, INK, 4, a, b, c2, d); LINE(x, '#6b3c18', 2.8, a, b, c2, d); } DOT(x, 261, 61.2, 1.2, '#c48a52'); DOT(x, 283, 60.2, 1.2, '#c48a52');
+  toonShape(x, rrP(234, 22, 76, 5, 1.2), '#8a5228', 1); woodGrain(x, 234, 22, 76, 5, '#8a5228', R, 2);
+  toonShape(x, rrP(256, 9, 32, 12, 1), '#a0612b', .8); toonShape(x, rrP(258, 11, 28, 8, .5), '#f2e2b8', .4); x.setLineDash([.8, .8]); x.strokeStyle = '#c9503b'; x.lineWidth = .5; x.beginPath(); x.moveTo(260, 17); x.quadraticCurveTo(268, 11, 276, 16); x.quadraticCurveTo(280, 18, 283, 13); x.stroke(); x.setLineDash([]); LINE(x, '#c9503b', .6, 282, 12, 284, 14); LINE(x, '#c9503b', .6, 284, 12, 282, 14); ELL(x, 264, 14, 2.4, 1.4, '#9bd6a8');
+  toonShape(x, P(x => { x.moveTo(241, 14); x.quadraticCurveTo(241, 20, 245, 20); x.quadraticCurveTo(249, 20, 249, 14); x.closePath(); }), '#e8c560', .6, .7); toonShape(x, rrP(244, 20, 2, 2, .3), '#c9a03b', 0, .4); LINE(x, '#fff8d0', .5, 242.6, 15, 243, 18);
+  toonShape(x, rrP(296, 15, 6, 7, 1.2), '#e8d8b0', .5, .6); x.strokeStyle = INK; x.lineWidth = .6; x.beginPath(); x.arc(302, 18.5, 2, -1.4, 1.4); x.stroke(); toonShape(x, rrP(296.4, 14, 5.2, 2, .8), '#fff', 0, .4);
+  toonShape(x, rrP(234, 64, 76, 4, 1), '#c3bccb', .8);
+  // --- 手前に かさなる もの（だんごとに かく）
+  // 3だんめ：はちうえ
+  const pl = (g, u) => { toonShape(g, P(x => { x.moveTo(u - 4.4, 56); x.lineTo(u + 4.4, 56); x.lineTo(u + 3.2, 64); x.lineTo(u - 3.2, 64); x.closePath(); }), '#d9774a', .8); for (const [o, v, r] of [[-3, 50, 3.6], [3, 49, 3.8], [0, 45, 4.2], [-1, 52, 3]]) toonShape(g, circleP(u + o, v, r), '#3f9a48', .5, .6); for (let i = 0; i < 6; i++) DOT(g, u - 4 + R() * 8, 43 + R() * 10, .6, '#7fd08a'); };
+  pl(lay(3), 8); pl(lay(3), 312);
+  // 4だんめ：受付カウンター・なかよし帳の 台
+  const y4 = lay(4);
+  ELL(y4, 160, 82.6, 36, 2.4, '#2b1d3a33');
+  toonShape(y4, rrP(128, 66, 64, 16, 1.5), '#8a5a2e', 1.2); woodGrain(y4, 128, 66, 64, 16, '#8a5a2e', R, 1.6); for (let u = 132; u < 188; u += 15) { y4.strokeStyle = '#6b431f'; y4.lineWidth = .6; y4.strokeRect(u, 69, 12, 10); LINE(y4, '#c9935a', .4, u + .6, 69.6, u + 11.4, 69.6); }
+  toonShape(y4, rrP(126, 57, 68, 10, 2), '#a0612b', 1.2); woodGrain(y4, 126, 57, 68, 10, '#a0612b', R, 2); LINE(y4, '#ffffff55', .6, 128, 58.4, 192, 58.4); for (let i = 0; i < 10; i++) { const u = 128 + R() * 62, v = 59 + R() * 6; LINE(y4, '#5f3a1c44', .3, u, v, u + 2 + R() * 3, v); }
+  toonShape(y4, POLY(132, 60, 139, 58.4, 146, 60, 146, 56, 139, 54.4, 132, 56), '#fffaf0', .5, .6); LINE(y4, INK, .4, 139, 54.4, 139, 58.4); for (let i = 0; i < 2; i++) { LINE(y4, '#b0a6bd', .35, 133.5, 56.6 + i * 1.3, 137.5, 56 + i * 1.3); LINE(y4, '#b0a6bd', .35, 140.5, 56 + i * 1.3, 144.5, 56.6 + i * 1.3); }
+  toonShape(y4, rrP(148, 56.6, 5, 3.6, .8), '#e8505b', .4, .5); toonShape(y4, rrP(149, 53.4, 3, 3.6, 1.2), '#8a5228', 0, .5);
+  toonShape(y4, rrP(170, 56, 5, 4.4, 1.4), '#2b1d3a', .3, .5); toonShape(y4, P(x => { x.moveTo(172.5, 57); x.quadraticCurveTo(176, 50, 180, 47); x.quadraticCurveTo(176.6, 52, 172.5, 57); x.closePath(); }), '#fffaf0', .4, .5);
+  toonShape(y4, P(x => { x.arc(186, 59, 4, Math.PI, 0); x.closePath(); }), '#e8c560', .5, .7); toonShape(y4, rrP(180.5, 58.6, 11, 2, .8), '#8a5228', 0, .6); DOT(y4, 186, 54.6, 1, '#c9a03b'); LINE(y4, '#fff8d0', .6, 183.6, 57.4, 184.4, 55.6);
+  toonShape(y4, rrP(214, 70, 4, 12, .8), '#8a5228', .8); woodGrain(y4, 214, 70, 4, 12, '#8a5228', R, 2, true); toonShape(y4, rrP(210, 80.6, 12, 2.4, .6), '#8a5228', .6);
+  toonShape(y4, POLY(206, 71, 226, 66, 226, 63, 206, 68), '#a0612b', .9); toonShape(y4, POLY(208, 69, 216, 66.8, 224, 65, 224, 62.6, 216, 64.4, 208, 66.6), '#ffe6ea', .5, .6); LINE(y4, INK, .35, 216, 64.4, 216, 66.8);
+  toonShape(y4, P(x => { x.moveTo(212, 66.4); x.bezierCurveTo(210.6, 64.6, 212.4, 63.4, 213, 65); x.bezierCurveTo(213.6, 63.2, 215.4, 64.4, 213.6, 66.4); x.lineTo(212.8, 67.2); x.closePath(); }), '#ff7f9b', 0, .4);
+  // 6だんめ：せかいの石碑
+  const y6 = lay(6);
+  ELL(y6, 24, 114, 10, 2.6, '#2b1d3a33'); toonShape(y6, P(x => x.ellipse(24, 112.6, 9, 2.6, 0, 0, 7)), '#9d93ab', .8);
+  toonShape(y6, P(x => { x.moveTo(17, 112); x.lineTo(18, 97); x.quadraticCurveTo(24, 87, 30, 97); x.lineTo(31, 112); x.closePath(); }), '#b3a6d6', 1);
+  for (const [a, b] of [[21, 98], [24, 101], [27, 98], [22, 105], [26, 105]]) LINE(y6, '#ffe066', .6, a - 1.2, b, a + 1.2, b); LINE(y6, '#ffffff88', .7, 20, 96, 21.6, 92.4);
+  // 7だんめ：カードあわせの テーブル・なかまの 長い テーブル
+  const y7 = lay(7);
+  for (const u of [56, 88]) { ELL(y7, u, 130, 5, 1.6, '#2b1d3a33'); toonShape(y7, rrP(u - 1, 122, 2, 8, .4), '#8a5228', .5); toonShape(y7, P(x => x.ellipse(u, 121.6, 5, 2.2, 0, 0, 7)), '#c48a52', .7); }
+  ELL(y7, 72, 130.4, 12, 2.4, '#2b1d3a33'); toonShape(y7, rrP(70.5, 118, 3, 12, .6), '#8a5228', .6); toonShape(y7, P(x => x.ellipse(72, 129.4, 5, 1.4, 0, 0, 7)), '#8a5228', .5);
+  toonShape(y7, P(x => x.ellipse(72, 118, 14, 5.4, 0, 0, 7)), '#a0612b', 1); toonShape(y7, P(x => x.ellipse(72, 116.8, 14, 5, 0, 0, 7)), '#c97f3c', .6); ELL(y7, 72, 116.8, 11.4, 3.8, '#3f8a4a'); for (let i = 0; i < 80; i++) DOT(y7, 62 + R() * 20, 114 + R() * 6, .25, '#2f6b3a88');
+  for (const [u, v, r, col] of [[66, 116, -.3, '#fff'], [70, 115.4, .2, '#ffd23f'], [75, 117, -.1, '#fff'], [78, 115.8, .4, '#7fb8ee']]) { y7.save(); y7.translate(u, v); y7.rotate(r); toonShape(y7, rrP(-1.6, -2.2, 3.2, 4.4, .4), col, .3, .4); y7.restore(); }
+  ELL(y7, 256, 131, 52, 3, '#2b1d3a33');
+  for (const u of [212, 296]) { toonShape(y7, rrP(u, 116, 4, 14, .8), '#8a5228', .8); woodGrain(y7, u, 116, 4, 14, '#8a5228', R, 2, true); }
+  toonShape(y7, rrP(206, 104, 100, 11, 2), '#a0612b', 1.2); woodGrain(y7, 206, 104, 100, 11, '#a0612b', R, 2); LINE(y7, '#ffffff55', .6, 208, 105.4, 304, 105.4); for (let i = 0; i < 14; i++) { const u = 208 + R() * 96, v = 106 + R() * 8; LINE(y7, '#5f3a1c44', .3, u, v, u + 2 + R() * 3, v); }
+  toonShape(y7, rrP(208, 115, 96, 3.4, .6), '#7a4a26', .8);
+  for (const u of [224, 256, 288]) { toonShape(y7, rrP(u - 3, 98, 6, 7, 1.2), '#e8d8b0', .6, .6); toonShape(y7, rrP(u - 3.4, 97, 6.8, 2.4, 1), '#fffaf0', 0, .4); y7.strokeStyle = INK; y7.lineWidth = .6; y7.beginPath(); y7.arc(u + 3, 101.5, 2, -1.4, 1.4); y7.stroke(); LINE(y7, '#c9a03b', .4, u - 3, 100.4, u + 3, 100.4); }
+  toonShape(y7, P(x => x.ellipse(240, 110, 6, 2, 0, 0, 7)), '#fffaf0', .5, .6); toonShape(y7, P(x => x.ellipse(240, 108.6, 4, 2.2, 0, 0, 7)), '#d99a4a', .4, .5); for (const o of [-2, 0, 2]) LINE(y7, '#a0612b', .3, 240 + o - .6, 107.6, 240 + o + .6, 109.4);
+  // 9だんめ：たる
+  const y9 = lay(9); ELL(y9, 312, 160, 7, 1.8, '#2b1d3a33'); toonShape(y9, rrP(305, 146, 14, 14, 3), '#b8783c', .9); for (const v of [149, 156]) LINE(y9, '#5a5566', 1, 305.4, v, 318.6, v); for (const o of [-3, 0, 3]) LINE(y9, '#7d4a1e', .35, 312 + o, 146.6, 312 + o, 159.4); toonShape(y9, P(x => x.ellipse(312, 146.4, 7, 2, 0, 0, 7)), '#c98f52', .6);
+  const L = {}; for (const k in LY) L[k] = LY[k][0];
+  return { bg: c, L };
+}
+function drawGuildIn(t) {
+  const B = _guildBg || (_guildBg = makeGuildBg());
+  cx.drawImage(B.bg, 0, 0);
+  // だんろの 火
+  const fl = .8 + Math.sin(t / 110) * .1 + Math.sin(t / 43) * .05; GLOW(cx, 272, 56, 24 * fl, '#ff9a3c', '66');
+  for (let k = 0; k < 4; k++) { const u = 263 + k * 6 + Math.sin(t / 130 + k), hg = 8 + Math.sin(t / 90 + k * 2) * 2.5; toonShape(cx, P(x => { x.moveTo(u - 3.2, 62); x.quadraticCurveTo(u - 2.2, 57, u, 62 - hg); x.quadraticCurveTo(u + 2.2, 57, u + 3.2, 62); x.closePath(); }), k % 2 ? '#ffb03b' : '#ff6a2a', 0, .5); toonShape(cx, P(x => { x.moveTo(u - 1.6, 62); x.quadraticCurveTo(u - 1, 59, u, 62 - hg * .55); x.quadraticCurveTo(u + 1, 59, u + 1.6, 62); x.closePath(); }), '#ffe58a', 0, .3); }
+  GLOW(cx, 24, 100, 14 + Math.sin(t / 400), '#ffe066', '55');
+  const seats = guildSeats(), hr = pos.y + (pos.py > 0 ? 1 : 0);
+  for (let ty = 0; ty < GUILD_H; ty++) {
+    if (B.L[ty]) cx.drawImage(B.L[ty], 0, 0);
+    if (ty === 3) { const sp = SPR.g_snail && SPR.g_snail[0]; if (sp) { const h = 32, w = sp.width * h / sp.height, bob = Math.sin(t / 420) * .8; cx.drawImage(sp, 160 - w / 2, 63 - h + bob, w, h); } }
+    if (ty === 6) seats.forEach((id, i) => { const sp = SPR[id] && SPR[id][0]; if (!sp) return; const h = 30, w = sp.width * h / sp.height, u = 13 * TS + 8 + i * TS, bob = Math.abs(Math.sin(t / 520 + i * 1.7)) * .7; cx.drawImage(sp, u - w / 2, 107 - h - bob, w, h); });
+    if (ty === hr) drawMapHeroBody(t);
+  }
+  // 近くの ものの 名前（同じ ものは いちばん 近い ところに 1つ）
+  cx.font = '900 6px "M PLUS Rounded 1c", sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  const near = {}; let nb = null; for (const f of GF) { if (f.if && !f.if()) continue; const d = Math.abs(f.x - pos.x) + Math.abs(f.y - pos.y); if (d <= 1 && (!nb || d < nb.d || (f.k === 'sit' && d === nb.d))) nb = { f, d }; } if (nb) near.a = nb;
+  for (const { f } of Object.values(near)) { const s = typeof f.t === 'function' ? f.t() : f.t, tw = cx.measureText(s).width + 7, u = Math.min(W - tw / 2 - 2, Math.max(tw / 2 + 2, f.x * TS + 8)), v = f.k === 'sit' ? 72 : f.k === 'party' ? 124 : MY + f.y * TS - (f.y <= 2 ? -6 : 8); toonShape(cx, rrP(u - tw / 2, v - 5, tw, 10, 5), '#fff', .6, .8); cx.fillStyle = INK; cx.fillText(s, u, v + .4); }
+}
+async function guild() {
+  guildBack = false;
+  scene = 'guildin'; clearOv(); parts.length = 0; amb.length = 0; hero.vis = false; foe.vis = false; hud(); bgm('title');
+  const p = guildPos && guildTile(guildPos[0], guildPos[1]) === 0 && !guildF(guildPos[0], guildPos[1]) ? guildPos : [9, 9]; [pos.x, pos.y] = p; pos.px = pos.py = 0; guildPos = null;
+  renderGuild();
+  if (!me.guildMet) { me.guildMet = 1; store(); goLock = true; await say('かたつむり「ようこそ、ぼうけんしゃギルドへ。受付では なかまの へんせい、かべの ボードでは いらいを うけつけているよ。」'); await buttons(['▶ つぎへ']); renderGuild(); }
+}
+function renderGuild() {
+  goLock = false; scene = 'guildin'; foe.vis = false; hud(); clearOv();
+  msgEl.innerHTML = `ぼうけんしゃギルド<span class="tr">受付・ボード・テーブル・石碑に ぶつかると 話せるよ。下の でぐちから 外に 出る。　コイン ${me.coins || 0}まい</span>`;
+  acts.innerHTML = `<div class="mapui"><div class="pad"><button type="button" data-d="0,-1" aria-label="うえ">▲</button><button type="button" data-d="-1,0" aria-label="ひだり">◀</button><button type="button" data-d="1,0" aria-label="みぎ">▶</button><button type="button" data-d="0,1" aria-label="した">▼</button></div><button type="button" id="gMenu">メニューで えらぶ</button><button type="button" id="gOut">ギルドを出る</button>${yakuBtn()}</div>`;
+  acts.querySelectorAll('.pad button').forEach(padHold);
+  $('gMenu').onclick = async () => {
+    sfx('sel'); guildPos = [pos.x, pos.y]; goLock = true;
+    const L = [['desk', '受付（なかま・なかよし帳・あそびかた）'], ['party', 'なかまの へんせい'], ['mis', 'いらいボード（ミッション）'], ['req', '村の人の おねがい（おつかい）'], ['world', 'せかいの石碑（世界レベル）'], ['match', 'カードあわせ'], ['back', 'もどる']];
+    const i = await buttons(L.map(x => esc(x[1])), 'row town');
+    if (L[i][0] === 'back') return renderGuild();
+    return guildAct({ k: L[i][0] });
+  };
+  $('gOut').onclick = () => { sfx('hop'); guildLeave(); };
+}
+function guildLeave() { held = null; walkQueue = []; guildBack = false; guildPos = null; scene = 'shopin'; goVil(); }
+async function guildMove(dx, dy) {
+  const nx = pos.x + dx, ny = pos.y + dy, f = guildF(nx, ny);
+  if (f) { walkQueue = []; held = null; sfx('sel'); guildPos = [pos.x, pos.y]; goLock = true; setTimeout(() => guildAct(f), 0); return false; }
+  if (guildTile(nx, ny) === 2) { sfx('step'); return false; }
+  sfx('step'); await stepTo(nx, ny);
+  if (ny === GUILD_H - 1 && (nx === 9 || nx === 10)) { guildLeave(); return false; }
+  return true;
+}
+async function guildAct(f) {
+  const k = f.k;
+  if (k === 'sit') { await guildSit(guildSeats()[f.i]); return renderGuild(); }
+  if (k === 'book') { await nakayoshi(); return renderGuild(); }
+  if (k === 'desk') return guildDesk();
+  if (k === 'match') { msgEl.innerHTML = 'カードあわせ<span class="tr">カードあわせを する？</span>'; const i = await buttons(['はじめる', 'やめておく'], 'row'); if (i !== 0) return renderGuild(); }
+  guildBack = area; return villageGo(k);
+}
+async function guildDesk() {
+  msgEl.innerHTML = `かたつむり「なにに する？」<span class="tr">いっしょに 行く なかま：${esc(party()[0].name)}</span>`;
+  const L = [['party', 'なかまの へんせい'], ['book', 'なかよし帳'], ['tut', 'あそびかた（新人講習）']];
+  if (lastDone()) L.push(['hard', `つよさの ほし（${'★'.repeat(me.hard || 0) || 'ふつう'}）`]);
+  L.push(['no', 'やめる']);
+  const i = await buttons(L.map(x => esc(x[1])), 'row town'), k = L[i][0];
+  if (k === 'no') return renderGuild();
+  if (k === 'book') { await nakayoshi(); return renderGuild(); }
+  guildBack = area; return villageGo(k);
+}
+// テーブルに すわっている なかまに 話しかける：こうたい できる
+async function guildSit(id) {
+  const c = seatInfo(id); if (!c) return;
+  msgEl.innerHTML = `<b>${esc(c.name)}</b>「${esc(id === 'megane' ? 'ひとやすみ ちゅう。また いっしょに 行こうね。' : (c.lines || ['…'])[c.lines.length - 1])}」<span class="tr">じゅもん：${esc(c.desc)}</span>`;
+  const i = await buttons([`${esc(c.name)}と いっしょに 行く`, 'また こんど'], 'row');
+  if (i === 0) { me.ally = id === 'megane' ? null : id; store(); sfx('card'); await say(`${esc(c.name)}と いっしょに 行く！`); await sleep(500); }
+}
+// なかよし帳：話した ことの ある 村の 人だけ のる（かくし要素の ヒント）
+async function nakayoshi() {
+  me.bond = me.bond || {};
+  const thName = th => ((AREAS.find(a => a.th === th) || {}).name || '').replace(/ \d+$/, '');
+  const rows = Object.values(COMP).map(c => {
+    const have = (me.comp || {})[c.id], b = me.bond[c.id] || 0;
+    if (have) return `${esc(c.name)}（なかま）<small>${esc(thName(c.th))}・じゅもん「${esc(c.label)}」：${esc(c.desc)}</small>`;
+    if (!b) return `？？？<small>${esc(thName(c.th))}の だれか</small>`;
+    const hearts = '♥'.repeat(Math.min(b, c.need)) + '♡'.repeat(Math.max(0, c.need - b));
+    const hint = b < c.need ? 'たたかってから 話しかけると、もっと なかよく なれそう。' : (c.ex ? c.ex()[1] : 'もう すこしで なかまに なってくれそう。');
+    return `${esc(c.name)}　${hearts}<small>${esc(thName(c.th))}・${esc(hint)}</small>`;
+  });
+  msgEl.innerHTML = 'なかよし帳<span class="tr">村の 人と なかよく なると、なかまに なって くれる ことが あるらしい。</span>';
+  await buttons(rows.concat(['とじる']), 'skills');
+}
+// 確認用（localhost だけ）
+if (location.hostname === 'localhost') window.wqV = { guild: () => { guildPos = null; return guild(); }, get me() { return me; }, get save() { return save; }, smith, cooking, partySwap, village, dropMat, addGen, COMP, TOWNS, kigae, myRoom, inn, shop, dojo: () => playGame(shuuren, goVil), goVil, startStage, bondTalk, thNow, genLv, party };
 // ---------- 起動 ----------
 function start(d) {
-  loadSave(d || {}); me.items = Object.assign({ yaku: 0, ishi: 0 }, me.items);
-  me.st = Object.assign({ lv: 1, exp: 0, hp: null, mp: null, wep: 0, arm: 0 }, me.st); stats();
+  if (loadSave(d || {}) === false) return; me.items = Object.assign({ yaku: 0, ishi: 0 }, me.items);
+  me.st = Object.assign({ lv: 1, exp: 0, hp: null, mp: null, wep: 0, arm: 0 }, me.st); me.mat = me.mat || {}; me.food = Object.assign({ fish: 0, veg: 0 }, me.food); me.gear = me.gear || {}; stats();
   hearts = me.st.hp ?? MAXH; mp = me.st.mp ?? MAXM; if (hearts <= 0) hearts = MAXH;
+  if (MODE) store();
   sprReady.then(title);
 }
 const hot = window.claude?.hot;
