@@ -1946,11 +1946,47 @@ const party = () => [slotAlly(), ...ALLIES.slice(1).filter(a => areaDone(a.from)
 async function allyHop(al) { sfx('hop'); await anim(360, p => { al.dy = -Math.sin(p * Math.PI) * 12; al.dx = Math.sin(p * Math.PI) * 14; }); al.dy = 0; al.dx = 0; }
 
 // ---------- ステータス（レベル・HP・MP・装備） ----------
-const WEAPONS = [{ name: 'すで', atk: 0, price: 0 }, { name: 'きのえだ', atk: 3, price: 15 }, { name: 'てつのつるぎ', atk: 7, price: 45, mat: [['0n', 3], ['1n', 3]] }, { name: 'ほしのつるぎ', atk: 12, mat: [['2n', 3], ['3n', 3]], price: 120 }];
-const ARMORS = [{ name: 'ぬののふく', def: 0, price: 0 }, { name: 'かわのよろい', def: 2, price: 20 }, { name: 'うろこのよろい', def: 5, price: 60, mat: [['0n', 3], ['1n', 3]] }, { name: 'ほしのよろい', def: 9, mat: [['2n', 3], ['3n', 3]], price: 150 }];
+// ---------- 道具屋の ぶき：エリアごとに 1つずつ 入荷（2周目以降も どんどん ふえる）----------
+// つよさの めやす：その エリアの てきせいレベル（ふつうに すすめた ときの レベル）で、4れんぞく くらいの コンボなら ふつうの まものを 1発で たおせる
+const WEP_NAMES = [
+  ['きのえだ', 'かしの ぼう', 'どうの つるぎ', 'はがねの つるぎ', 'しんじゅの やり', 'くろがねの つるぎ'],
+  ['ぎんの つるぎ', 'かぜの つるぎ', 'ほのおの つるぎ', 'いかずちの つるぎ', 'うみなりの やり', 'ほしの つるぎ'],
+  ['つきの つるぎ', 'たいようの つるぎ', 'りゅうの つるぎ', 'てんくうの つるぎ', 'にじの やり', 'ことだまの つるぎ']
+];
+const WEAPONS = (() => {
+  const need = lv => Math.round(8 * Math.pow(lv, 1.6)); let lv = 1, ex = 0; const gain = n => { ex += n; while (ex >= need(lv)) { ex -= need(lv); lv++; } };
+  const list = [{ name: 'すで', atk: 0, price: 0 }]; let prev = 0;
+  for (let k = 0; k < AREAS.length; k++) {
+    const a = effA(k); let mid = 1;
+    for (let p = 0; p < 6; p++) { const ap = a + p * .16; for (let i = 0; i < 5; i++) gain(Math.round(2 + ap)); for (let g = 0; g < 3; g++) gain(Math.round(2 + a)); gain(p < 5 ? Math.round(3 * (2 + ap)) : Math.round(10 + a * 5)); if (p === 2) mid = lv; }
+    const hp = 5 + (a + .4) * 11, atk = Math.max(prev + 2, Math.ceil(hp / (1.45 * .92)) - (6 + (mid - 1)));
+    prev = atk;
+    const income = 15 * (1 + a * .5) + 10 * (1 + a) + 5 + 3 * a + 30 + 10 * (1 + a * .5);
+    const lap = Math.floor(k / 6), nm = WEP_NAMES[Math.min(lap, 2)][k % 6] + (lap > 2 ? '＋' + (lap - 2) : '');
+    list.push({ name: nm, atk, mid, a, price: k === 0 ? 15 : Math.round(income * .5 * (1 + k * .03)), mat: k === 0 ? null : [[(k % 6) + 'n', 3]].concat(k % 6 === 5 ? [[(k % 6) + 'r', 1]] : []), area: k });
+  }
+  return list;
+})();
+const wepOpenA = () => Math.max(me.wa || 0, areaOf(maxOpen0())); // ぶきが 入荷している いちばん先の エリア
+// ぼうぐも エリアごとに 1つずつ 入荷。めやす：その エリアの てきせいレベルで、ふつうの まものの こうげきを 3わり へらせる（毎エリア +1 いじょう）
+const ARM_NAMES = [
+  ['かわの よろい', 'きのこの たて', 'いわの よろい', 'けがわの コート', 'かいがらの よろい', 'くろがねの よろい'],
+  ['ぎんの よろい', 'かぜの マント', 'ほのおの よろい', 'いかずちの よろい', 'なみの よろい', 'ほしの よろい'],
+  ['つきの よろい', 'たいようの よろい', 'りゅうの よろい', 'てんくうの よろい', 'にじの よろい', 'ことだまの よろい']
+];
+const ARMORS = (() => {
+  const list = [{ name: 'ぬののふく', def: 0, price: 0 }]; let prev = 0;
+  for (let k = 0; k < AREAS.length; k++) {
+    const W = WEAPONS[k + 1], foeAtk = 3 + (W.a + .4) * 4 * (k === 0 ? .5 : 1), lvDef = 1 + Math.floor((W.mid - 1) / 2);
+    const def = Math.max(prev + 1, k === 0 ? 2 : Math.round(foeAtk * .6 - lvDef)); prev = def;
+    const lap = Math.floor(k / 6), nm = ARM_NAMES[Math.min(lap, 2)][k % 6] + (lap > 2 ? '＋' + (lap - 2) : '');
+    list.push({ name: nm, def, price: k === 0 ? 20 : Math.round(W.price * 1.1), mat: k === 0 ? null : [[(k % 6) + 'n', 3]].concat(k % 6 === 5 ? [[(k % 6) + 'r', 1]] : []), area: k });
+  }
+  return list;
+})();
 const needExp = lv => Math.round(8 * Math.pow(lv, 1.6)); // つぎのレベルまでに いる経験値
 function stats() { const s = me.st; MAXH = 24 + (s.lv - 1) * 5; MAXM = 8 + (s.lv - 1) * 2; }
-const atkOf = () => 6 + (me.st.lv - 1) * 2 + (gearW() ? gearW().atk : WEAPONS[me.st.wep].atk);
+const atkOf = () => 6 + (me.st.lv - 1) + (gearW() ? gearW().atk : WEAPONS[me.st.wep].atk);
 const defOf = () => 1 + Math.floor((me.st.lv - 1) / 2) + (gearA() ? gearA().def : ARMORS[me.st.arm].def);
 const rnd = (a, b) => a + Math.random() * (b - a);
 function hurt(d) { hearts = Math.max(0, hearts - d); popNum(hero.x + hero.dx, GY - 40, d, '#ff6b6b'); hud(); store(); }
@@ -1985,7 +2021,7 @@ async function gainExp(n) {
     me.st.exp -= needExp(me.st.lv); const h0 = MAXH, m0 = MAXM; me.st.lv++; stats();
     hearts += MAXH - h0; mp += MAXM - m0; store(); hud(); sfx('lvup');
     burst(hero.x, GY - 20, ['#ffd23f', '#fff', '#7dff9b'], 30, 3);
-    await say(`レベルが あがった！　Lv${me.st.lv}　さいだいHP +${MAXH - h0}　さいだいMP +${MAXM - m0}　ちから +2`); await sleep(500);
+    await say(`レベルが あがった！　Lv${me.st.lv}　さいだいHP +${MAXH - h0}　さいだいMP +${MAXM - m0}　ちから +1`); await sleep(500);
   }
   store();
 }
@@ -2025,25 +2061,49 @@ function mpTick() { if (++mpCount >= 3) { mpCount = 0; if (mp < MAXM) { const n 
 const comboMul = () => 1 + Math.min(Math.max(combo - 1, 0), 4) * .15;
 function questionSec() { let s = 20; if (fx.freeze) s = 10; if (hasAb('time')) s += 3; if (fx.longT) { s += 5; fx.longT = false; } return s; }
 // まものとの1問。kind 0=単語→意味 1=意味→単語 2=聞きとり
-// ---------- 詠唱魔法：MPを 多めに つかって、ことばを 文字から ならべる。成功すると ダメージ 2ばい＋あいては 1回 うごけない ----------
-const CHANT_MP = 5;
-const chantToks = w => [...String(w.w || '').replace(/\s+/g, '')];
-const canChant = w => { const t = chantToks(w); return !w.free && t.length >= 2 && t.length <= 12 && new Set(t).size > 1; };
-const chantBtn = (id, w) => canChant(w) ? `<button type="button" class="mini chant" id="${id}"${mp >= CHANT_MP ? '' : ' disabled'}>詠唱魔法（MP${CHANT_MP}）</button>` : '';
-async function chantCast(w) {
+// ---------- 詠唱魔法：MPを 多めに つかって、ランダムに えらばれた ことばの 例文（短文）を ならべかえる。成功すると ダメージ 2ばい＋あいては 1回 うごけない ----------
+const CHANT_MP = 5, CHANT_MUL = 2;
+// 文を ならべかえの 札に わける。中国語は 分かち書きが ないので、ブラウザの 単語わけ（Intl.Segmenter）を つかう（句読点は 前に つける）
+// 長い 文は、えらばれた ことばを ふくむ 一部分（はじめの 3エリアは 4まい・そのあと 6まいまで）だけ ならべる
+function chantSentToks(w) {
+  if (!w || w.free || !w.s || !w.a || w.s.split('＿＿').length !== 2) return null;
+  const zh = D.lang === 'zh'; let t, at;
+  if (!zh) { const [pre, post] = w.s.split('＿＿'); const P = pre.split(/\s+/).filter(Boolean), Q = post.split(/\s+/).filter(Boolean); const joinL = pre && !/\s$/.test(pre), joinR = post && !/^\s/.test(post); t = P.slice(); let mid = w.a; if (joinL && t.length) mid = t.pop() + mid; at = t.length; if (joinR && Q.length) mid += Q.shift(); t.push(mid, ...Q); }
+  else {
+    const [pre, post] = w.s.split('＿＿'); t = [];
+    const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
+    const chunk = str => { const parts = seg ? [...seg.segment(str)].map(x => x.segment) : (str.match(/.{1,2}/gu) || []); parts.forEach(p => { if (!p.trim()) return; if (/^[，。！？、；：,.!?]+$/.test(p) && t.length) t[t.length - 1] += p; else t.push(p); }); };
+    chunk(pre); at = t.length; t.push(w.a); chunk(post);
+  }
+  if (t.length < 3) return null;
+  const n = Math.min(t.length, area < 3 ? 4 : 6); let st = Math.max(0, Math.min(at - (Math.random() * n | 0), t.length - n));
+  const mid = t.slice(st, st + n); if (new Set(mid).size < 2) return null;
+  return { pre: t.slice(0, st), mid, post: t.slice(st + n), sep: zh ? '' : ' ' };
+}
+// 出す ことば：この エリアで 出会える ことば（さっきの 問題の ことばは さける）から ランダム
+function chantPick(avoid) {
+  let pool = playPool(area).filter(w => w.w !== avoid && chantSentToks(w));
+  if (!pool.length) pool = STAGES.slice(0, maxOpen() + 1).flat().filter(w => w.w !== avoid && chantSentToks(w)); // 例文の ある ことばが 少ない 級は、ここまでの ことば 全部から
+  return pool.length ? pick(pool) : null;
+}
+const canChant = () => !!chantPick();
+const chantBtn = (id) => canChant() ? `<button type="button" class="mini chant" id="${id}"${mp >= CHANT_MP ? '' : ' disabled'}>詠唱魔法（MP${CHANT_MP}）</button>` : '';
+async function chantCast(cur) {
+  const w = chantPick(cur && cur.w) || chantPick(); if (!w) return false;
+  const T = chantSentToks(w), sep = T.sep, full = T.pre.concat(T.mid, T.post).join(sep), part = T.pre.length + T.post.length > 0;
   mp -= CHANT_MP; hud(); sfx('appear');
   burst(hero.x, GY - 20, ['#b46aff', '#ffffff', '#7dd3ff'], 24, 2.5);
-  const toks = chantToks(w);
-  msgEl.innerHTML = `詠唱魔法！<span class="tr">「${esc(w.m)}」を あらわす ことばを、文字を ならべて となえよう。</span>`;
-  const got = await reorderPick(toks, `詠唱：「${esc(w.m)}」`, '', w.m);
-  const ok = Array.isArray(got) && got.join('') === toks.join('');
-  acts.innerHTML = `<div class="spell ko"><span class="lab">詠唱</span><span class="built${ok ? ' okk' : ''}">${esc(Array.isArray(got) ? got.join('') : '')}</span></div>`;
+  msgEl.innerHTML = `詠唱魔法！　じゅもんの ことばは「${ko(w.w)}」（${esc(w.m)}）<span class="tr">${esc(w.t || '')}　←　この 文に なるように ならべて となえよう。</span>`;
+  reorderFlee = false; const got0 = await reorderPick(T.mid, part ? `詠唱（＿＿の ところを ならべる）：${esc(T.pre.join(sep))} ＿＿ ${esc(T.post.join(sep))}` : `詠唱：「${esc(w.w)}」の じゅもん`, sep, w.t);
+  const built = Array.isArray(got0) ? T.pre.concat(got0, T.post).join(sep) : '', ok = built === full;
+  acts.innerHTML = `<div class="spell ko"><span class="lab">詠唱</span><span class="built${ok ? ' okk' : ''}">${esc(built)}</span></div>`;
   noteWord(w.w, ok); combo = ok ? combo + 1 : 0;
   if (ok) {
-    dailyHit(); sfx('lvup'); shakeT = 10; burst(foe.x, GY - 24, ['#b46aff', '#ffd23f', '#7dd3ff', '#ffffff'], 60, 3.5);
-    fx.chant = true; fx.stun = true; speak(w.w);
-    await say(`詠唱魔法が はつどう！　「${ko(w.w)}」の ひかりが あいてを つつむ！`); await sleep(500);
-  } else { sfx('miss'); await say(`詠唱は しっぱい…　正しくは「${ko(w.w)}」（${esc(w.m)}）`); await sleep(900); }
+    dailyHit(); mpTick(); sfx('lvup'); shakeT = 18; foe.flash = performance.now() + 700;
+    burst(foe.x, GY - 24, ['#b46aff', '#ffd23f', '#7dd3ff', '#ffffff'], 90, 4.2);
+    fx.chant = true; fx.stun = true; speak(full);
+    await say(`詠唱魔法が はつどう！　「${ko(full)}」――　じゅもんの ひかりが あいてを つつむ！`); await sleep(500);
+  } else { sfx('miss'); await say(`詠唱は しっぱい…　正しくは「${ko(full)}」`); await sleep(1100); }
   return ok;
 }
 async function quizWord(word, kind) {
@@ -2061,7 +2121,7 @@ async function quizWord(word, kind) {
   const sec = questionSec(); fx.hide = fx.freeze = fx.gone = fx.glow = false;
   // ヒント（MP2：まちがいを 2つ けす）・にげる
   const tools = document.createElement('div'); tools.className = 'row qtools';
-  tools.innerHTML = `<button type="button" class="mini" id="qHint"${mp >= 2 && !fx.forget ? '' : ' disabled'}>${fx.forget ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2つ けす'}</button>` + (inFight() ? chantBtn('qChant', word) : '') + (quizFlee ? `<button type="button" class="mini" id="qFlee">${quizFlee === 'stage' ? 'ステージから にげる' : 'にげる'}</button>` : '');
+  tools.innerHTML = `<button type="button" class="mini" id="qHint"${mp >= 2 && !fx.forget ? '' : ' disabled'}>${fx.forget ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2つ けす'}</button>` + (inFight() ? chantBtn('qChant') : '') + (quizFlee ? `<button type="button" class="mini" id="qFlee">${quizFlee === 'stage' ? 'ステージから にげる' : 'にげる'}</button>` : '');
   itemTools(tools, () => { const b = acts.querySelectorAll('.choices button')[opts.findIndex(o => o[0] === word.w)]; if (b) { b.classList.add('glowb'); b.focus({ preventScroll: true }); } });
   acts.append(tools);
   const btns = [...acts.querySelectorAll('.choices button')];
@@ -2108,7 +2168,7 @@ async function heroHit(E, fixed, crit) {
   me.bestCombo = Math.max(me.bestCombo || 0, combo);
   if (fx.power) { d = fixed == null ? d * 2 : d; fx.power = false; }
   if (fx.shell && fixed == null) { if (!hasAb('shell')) d = Math.ceil(d / 2); fx.shell = false; }
-  if (fx.chant) { d *= 2; fx.chant = false; fx.shell = false; }
+  if (fx.chant) { d *= CHANT_MUL; fx.chant = false; fx.shell = false; }
   await heroAttack(E.boss ? 100 : 118);
   if (E.boss && E.hp - d < 0) d = E.hp;
   E.hp = Math.max(0, E.hp - d); if (foe.max) foeShow(E.grp || E);
@@ -2288,7 +2348,7 @@ async function bossFight(words) {
         msgEl.innerHTML = q.free ? 'ボスが ことばの札を ばらまいた！　空欄に合う札は どれ？' : q === review ? '前に手に入れたカードの出番だ！' : 'どのカードを出す？';
         // ヒント（MP2：まちがいを 2まい けして 訳を 見せる）・にげる
         const tools = document.createElement('div'); tools.className = 'row qtools';
-        tools.innerHTML = `<button type="button" class="mini" id="bHint"${mp >= 2 && !forgot ? '' : ' disabled'}>${forgot ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2まい けす・訳'}</button>${q.free ? '' : chantBtn('bChant', q)}<button type="button" class="mini" id="bFlee">ステージから にげる</button>`;
+        tools.innerHTML = `<button type="button" class="mini" id="bHint"${mp >= 2 && !forgot ? '' : ' disabled'}>${forgot ? 'ヒントは わすれさせられた' : 'ヒント（MP2）まちがいを 2まい けす・訳'}</button>${chantBtn('bChant')}<button type="button" class="mini" id="bFlee">ステージから にげる</button>`;
         itemTools(tools, () => { const b = acts.querySelectorAll('.card')[H.findIndex(right)]; if (b) { b.classList.add('glow'); b.focus({ preventScroll: true }); } });
         acts.append(tools);
         const btns = [...acts.querySelectorAll('.card')];
@@ -3322,21 +3382,136 @@ function checkTitles() {
   for (const x of TITLES) if (x.id !== 'new' && x.ok() && !me.titles[x.id]) { me.titles[x.id] = 1; toast(`称号「${x.t}」を 手に入れた！　へやの「きがえ」で つけられるよ`); }
   store();
 }
+let accDebug = null; // 確認用（localhost の wqV.acc）
 function drawAcc(x, top, u) {
-  const co = me.cos && COSTUME.find(c => c.id === me.cos && (me.cos_have || {})[c.id]), a = co ? co.acc : curTitle().acc; if (!a) return;
-  const P = (dx, dy, w, h, c) => { cx.fillStyle = c; cx.fillRect(Math.round(x + dx * u), Math.round(top + dy * u), Math.max(1, Math.round(w * u)), Math.max(1, Math.round(h * u))); };
-  if (a === 'leaf') { P(0, -5, 1, 3, '#2f6b2a'); P(-3, -7, 4, 2, '#5fd35a'); P(-2, -8, 2, 1, '#8ff08a'); }
-  if (a === 'ribbon') { P(-4, -3, 3, 3, '#ff4d6d'); P(1, -3, 3, 3, '#ff4d6d'); P(-1, -2, 2, 2, '#c9184a'); }
-  if (a === 'hat') { P(-7, -2, 14, 2, '#d9a441'); P(-4, -6, 8, 4, '#f0c35a'); P(-4, -3, 8, 1, '#c0392b'); }
-  if (a === 'band') { P(-6, 1, 12, 2, '#2f6bff'); P(6, 1, 3, 1, '#2f6bff'); P(7, 2, 2, 2, '#2f6bff'); }
-  if (a === 'star') { P(-1, -7, 2, 6, '#ffd23f'); P(-3, -5, 6, 2, '#ffd23f'); P(-2, -6, 4, 4, '#ffe680'); }
-  if (a === 'flower') { P(-5, -2, 10, 2, '#5fd35a'); P(-5, -4, 2, 2, '#ff7fa8'); P(-1, -5, 2, 2, '#ffd23f'); P(3, -4, 2, 2, '#ff7fa8'); }
-  if (a === 'acorn') { P(-5, -4, 10, 3, '#8a5228'); P(-4, -5, 8, 1, '#a0612b'); P(-1, -7, 2, 2, '#5f3516'); }
-  if (a === 'lamp') { P(-6, 0, 12, 2, '#444455'); P(-2, -3, 4, 3, '#ffd23f'); P(-1, -2, 2, 1, '#ffffff'); }
-  if (a === 'knit') { P(-5, -4, 10, 4, '#e8505b'); P(-5, -1, 10, 1, '#ffffff'); P(-1, -6, 2, 2, '#ffffff'); }
-  if (a === 'straw') { P(-8, -1, 16, 2, '#e9c46a'); P(-4, -4, 8, 3, '#f4d58d'); P(-4, -2, 8, 1, '#e8505b'); }
-  if (a === 'horn') { P(-6, -5, 2, 4, '#5a3a7a'); P(4, -5, 2, 4, '#5a3a7a'); P(-7, -6, 1, 2, '#8a6aa8'); P(6, -6, 1, 2, '#8a6aa8'); }
-  if (a === 'crown') { P(-5, -4, 10, 4, '#ffd23f'); P(-5, -6, 2, 2, '#ffd23f'); P(-1, -7, 2, 3, '#ffd23f'); P(3, -6, 2, 2, '#ffd23f'); P(-1, -3, 2, 2, '#ff4d5e'); }
+  const co = me.cos && COSTUME.find(c => c.id === me.cos && (me.cos_have || {})[c.id]), a = accDebug || (co ? co.acc : curTitle().acc); if (!a) return;
+  // 背景・キャラと 同じ タッチ（ふち線・ずらし影・グラデーション・ハイライト・質感）で かく。単位は u（戦闘=2・マップ=1）
+  const X = cx; X.save(); X.translate(x, top); X.scale(u, u);
+  const T = (path, fill, sh = .45, lw = .5) => toonShape(X, path, fill, sh, lw);
+  const L = (col, w, ...p) => LINE(X, col, w, ...p);
+  const G = (y0, y1, cols) => VGRAD(X, y0, y1, cols);
+  const D = (a0, b0, r, c) => DOT(X, a0, b0, r, c);
+  const clip = (path, fn) => { X.save(); path(X); X.clip(); fn(); X.restore(); };
+  if (a === 'leaf') {
+    L(INK, 1.1, 0, 0, .3, -3, -.6, -5); L('#5a3a1e', .55, 0, 0, .3, -3, -.6, -5);
+    const lf = P(x => { x.moveTo(-.6, -5); x.bezierCurveTo(-2, -8.6, -6.4, -8.4, -7.6, -6.2); x.bezierCurveTo(-5.6, -4.2, -2.6, -3.8, -.6, -5); });
+    T(lf, G(-8.5, -4, ['#9af07a', '#5fd35a', '#3c9a3a']));
+    clip(lf, () => { L('#2f7a2e', .35, -.6, -5, -4, -6.3, -7.4, -6.3); for (const t of [.25, .45, .65]) { const px = -.6 - 6.8 * t, py = -5 - 1.3 * t; L('#2f7a2e', .25, px, py, px - 1, py - 1.4); L('#2f7a2e', .2, px, py, px - .6, py + .9); } ELL(X, -3.6, -7.4, 1.6, .45, '#ffffff88', -.25); });
+    D(-6.6, -7.2, .3, '#ffffffcc');
+  }
+  if (a === 'ribbon') {
+    const col = ['#ff8aa3', '#ff4d6d', '#c9184a'];
+    T(P(x => { x.moveTo(-.6, -1.6); x.lineTo(-2.6, 1.8); x.lineTo(-1.8, 1.4); x.lineTo(-1.4, 2.3); x.lineTo(.2, -1.2); x.closePath(); }), '#d6335a');
+    T(P(x => { x.moveTo(.6, -1.6); x.lineTo(2.8, 1.8); x.lineTo(2, 1.4); x.lineTo(1.6, 2.3); x.lineTo(-.2, -1.2); x.closePath(); }), '#d6335a');
+    const loopL = P(x => { x.moveTo(-.8, -2.4); x.bezierCurveTo(-3, -5.4, -6.2, -4.6, -5.6, -2.4); x.bezierCurveTo(-5.2, -.6, -2.6, -.6, -.8, -1.6); x.closePath(); });
+    const loopR = P(x => { x.moveTo(.8, -2.4); x.bezierCurveTo(3, -5.4, 6.2, -4.6, 5.6, -2.4); x.bezierCurveTo(5.2, -.6, 2.6, -.6, .8, -1.6); x.closePath(); });
+    T(loopL, G(-5, -.6, col)); T(loopR, G(-5, -.6, col));
+    for (const s of [-1, 1]) { L('#a0143c', .3, s * 1.4, -2.1, s * 3.4, -3.2, s * 4.6, -3.3); L('#a0143c', .25, s * 1.4, -1.9, s * 3.6, -1.6); ELL(X, s * 3.6, -3.8, 1, .35, '#ffffffaa', s * .3); D(s * 4.8, -2.4, .18, '#ffd6e0'); D(s * 3, -2.7, .15, '#ffd6e0'); }
+    T(rrP(-1.2, -2.9, 2.4, 2, .8), G(-2.9, -.9, ['#ff6f8c', '#c9184a'])); L('#ffffffaa', .3, -.6, -2.4, .4, -2.4);
+  }
+  if (a === 'hat') {
+    const brim = P(x => x.ellipse(0, -1.2, 8, 2, 0, 0, 7));
+    T(brim, G(-3.2, .8, ['#f4cf72', '#d9a441', '#a87628']));
+    clip(brim, () => { for (let i = -7; i <= 7; i += 1.2) L('#a87628', .18, i, -2.8, i * 1.08, .6); L('#ffffff66', .35, -6, -2.2, 0, -2.9, 6, -2.2); });
+    const crown = P(x => { x.moveTo(-4.6, -1.6); x.bezierCurveTo(-4.8, -5.4, -3.6, -7, 0, -7); x.bezierCurveTo(3.6, -7, 4.8, -5.4, 4.6, -1.6); x.quadraticCurveTo(0, -.6, -4.6, -1.6); x.closePath(); });
+    T(crown, G(-7, -1.4, ['#ffe08a', '#f0c35a', '#c8962e']));
+    clip(crown, () => { L('#b88a2a', .3, 0, -7, 0, -4.6); L('#b88a2a', .22, -2, -6.7, -1.2, -4.8); L('#b88a2a', .22, 2, -6.7, 1.2, -4.8); ELL(X, -2.4, -5.6, .9, 1.4, '#ffffff66', .3); });
+    T(P(x => { x.moveTo(-4.7, -3.6); x.quadraticCurveTo(0, -2.6, 4.7, -3.6); x.lineTo(4.65, -2); x.quadraticCurveTo(0, -1, -4.65, -2); x.closePath(); }), G(-3.6, -1, ['#e8505b', '#a52430']), .2, .4);
+    for (let i = -4; i <= 4; i += 1) D(i, -2.35 + Math.abs(i) * .02, .12, '#ffd9a0');
+    const fe = P(x => { x.moveTo(3.2, -2.8); x.bezierCurveTo(5.6, -5, 7.4, -8.2, 6.4, -9.2); x.bezierCurveTo(5, -8, 3.6, -5.4, 3.2, -2.8); });
+    T(fe, G(-9.2, -2.8, ['#7dd3ff', '#2f8fd0', '#1f5a8a']), .3, .4);
+    clip(fe, () => { L('#ffffffaa', .25, 3.3, -3, 5.4, -6.4, 6.3, -9); for (let k = 1; k < 6; k++) L('#1f5a8a', .15, 3.5 + k * .5, -3.4 - k, 4.6 + k * .5, -3.6 - k * 1.1); });
+  }
+  if (a === 'band') {
+    const tail1 = P(x => { x.moveTo(5.6, .6); x.bezierCurveTo(7.6, .2, 9, 1.4, 10.4, .6); x.lineTo(10, 2.2); x.bezierCurveTo(8.6, 2.6, 7.4, 1.8, 5.8, 2.6); x.closePath(); });
+    const tail2 = P(x => { x.moveTo(5.8, 1.6); x.bezierCurveTo(7.4, 2.8, 8.2, 4.6, 9.8, 4.6); x.lineTo(8.8, 5.8); x.bezierCurveTo(7.2, 5.4, 6.4, 3.8, 5.4, 2.8); x.closePath(); });
+    T(tail2, G(1.6, 5.8, ['#4f86ff', '#1c44b8'])); T(tail1, G(.2, 2.6, ['#6a9bff', '#2f6bff']));
+    L('#1c3a9a', .22, 6.4, 1.4, 9.6, 1.2); L('#1c3a9a', .22, 6.2, 2.6, 8.6, 4.6);
+    const band = P(x => { x.moveTo(-6.6, .4); x.quadraticCurveTo(0, -.8, 6.6, .4); x.lineTo(6.6, 2.6); x.quadraticCurveTo(0, 1.4, -6.6, 2.6); x.closePath(); });
+    T(band, G(-.6, 2.6, ['#7aa6ff', '#2f6bff', '#1c44b8']));
+    clip(band, () => { for (let i = -6; i <= 6; i += .9) L('#ffffff55', .18, i, .9 - Math.abs(i) * .02, i + .4, 1.1); L('#ffffffaa', .3, -5.6, .5, 0, -.3, 5.6, .5); for (let i = -6; i < 6; i += 1.1) L('#1c3a9a', .18, i, 2.1 - (6 - Math.abs(i)) * .05, i + .6, 2.1 - (6 - Math.abs(i)) * .05); });
+    T(circleP(5.9, 1.5, 1.1), G(.4, 2.6, ['#6a9bff', '#1c44b8']), .2, .4); D(5.6, 1.2, .3, '#ffffffaa');
+    T(P(x => x.roundRect(-1.4, -.3, 2.8, 2, .5)), G(-.3, 1.7, ['#fff7d6', '#e8d9a0']), .15, .35); L('#e8505b', .4, -.6, .7, .6, .7); L('#e8505b', .4, 0, .1, 0, 1.3);
+  }
+  if (a === 'star') {
+    const st = (r1, r2, cy) => P(x => { for (let i = 0; i < 10; i++) { const r = i % 2 ? r2 : r1, an = -Math.PI / 2 + i * Math.PI / 5; i ? x.lineTo(Math.cos(an) * r, cy + Math.sin(an) * r) : x.moveTo(Math.cos(an) * r, cy + Math.sin(an) * r); } x.closePath(); });
+    L(INK, .9, 0, -1.2, .4, .6); L('#c9c4d8', .45, 0, -1.2, .4, .6);
+    GLOW(X, 0, -5, 6, '#ffd23f', '55');
+    const S = st(4.2, 1.9, -5); T(S, G(-9.2, -1, ['#fff2a8', '#ffd23f', '#f0a020']));
+    clip(S, () => { for (let i = 0; i < 5; i++) { const an = -Math.PI / 2 + i * Math.PI * 2 / 5; L('#d98a10', .22, 0, -5, Math.cos(an) * 4.2, -5 + Math.sin(an) * 4.2); } X.fillStyle = '#ffffff55'; X.beginPath(); X.moveTo(0, -5); X.lineTo(0, -9.2); X.lineTo(-1.8, -5.6); X.closePath(); X.fill(); X.beginPath(); X.moveTo(0, -5); X.lineTo(-4, -6.3); X.lineTo(-1.8, -5.6); X.closePath(); X.fill(); });
+    T(st(1.5, .7, -5), '#fff7cf', 0, .25);
+    const tw = (performance.now() / 500) % 1;
+    for (const [sx, sy, k] of [[-5.2, -8, 0], [4.8, -8.6, .33], [5.2, -2.6, .66]]) { const s2 = .5 + Math.sin((tw + k) * Math.PI * 2) * .35; L('#fff7cf', .3, sx - s2 * 1.4, sy, sx + s2 * 1.4, sy); L('#fff7cf', .3, sx, sy - s2 * 1.4, sx, sy + s2 * 1.4); }
+  }
+  if (a === 'flower') {
+    const vine = P(x => { x.moveTo(-6.2, -.6); x.quadraticCurveTo(0, -3.4, 6.2, -.6); x.lineTo(6, .6); x.quadraticCurveTo(0, -2.2, -6, .6); x.closePath(); });
+    T(vine, G(-3, .6, ['#8ee07a', '#4fae5c', '#2f7a3a']));
+    clip(vine, () => { for (let i = -6; i < 6; i += .8) L('#2f6b2a', .2, i, -1.6 + Math.abs(i) * .12, i + .6, -.6 + Math.abs(i) * .12); });
+    const leaf = (lx, ly, r) => { const p = P(x => { x.save(); x.translate(lx, ly); x.rotate(r); x.moveTo(0, 0); x.quadraticCurveTo(1.2, -1.2, 2.6, 0); x.quadraticCurveTo(1.2, 1, 0, 0); x.restore(); }); T(p, '#5fd35a', .2, .35); };
+    leaf(-5, -1.2, -2.6); leaf(-2.6, -2.2, -2.2); leaf(2.6, -2.2, -.9); leaf(5, -1.2, -.4); leaf(.6, -2.6, -1.6);
+    const fl = (fx0, fy, r, c, c2) => { for (let i = 0; i < 5; i++) { const an = i * Math.PI * 2 / 5 - Math.PI / 2; T(circleP(fx0 + Math.cos(an) * r, fy + Math.sin(an) * r, r * .72), G(fy - r * 2, fy + r, [c2, c]), .15, .35); } T(circleP(fx0, fy, r * .55), G(fy - r, fy + r, ['#fff3a0', '#f0b020']), 0, .3); D(fx0 - r * .2, fy - r * .2, r * .2, '#ffffffcc'); for (let i = 0; i < 5; i++) { const an = i * Math.PI * 2 / 5 - Math.PI / 2 + .6; L(shade(c, -50), .15, fx0 + Math.cos(an) * r * .6, fy + Math.sin(an) * r * .6, fx0 + Math.cos(an) * r * 1.1, fy + Math.sin(an) * r * 1.1); } };
+    fl(-4.4, -2.2, 1.1, '#ff7fa8', '#ffd1e0'); fl(0, -3.6, 1.35, '#ffffff', '#ffffff'); fl(4.4, -2.2, 1.1, '#b48cff', '#e6d9ff'); fl(-2, -3.1, .8, '#ffd23f', '#fff3b0'); fl(2.1, -3.1, .8, '#7dd3ff', '#d9f3ff');
+  }
+  if (a === 'acorn') {
+    L(INK, 1.1, 0, -5.6, .6, -7.6); L('#5f3516', .6, 0, -5.6, .6, -7.6);
+    T(P(x => { x.moveTo(.6, -7.2); x.quadraticCurveTo(2.6, -8.6, 3.6, -7); x.quadraticCurveTo(2, -6.4, .6, -7.2); }), '#6fcf5a', .2, .35);
+    const cap = P(x => { x.moveTo(-5.6, -.8); x.bezierCurveTo(-5.8, -4.8, -3, -6.2, 0, -6.2); x.bezierCurveTo(3, -6.2, 5.8, -4.8, 5.6, -.8); x.quadraticCurveTo(0, .6, -5.6, -.8); x.closePath(); });
+    T(cap, G(-6.2, .2, ['#c98a4a', '#8a5228', '#5f3516']));
+    clip(cap, () => { for (let r = 0; r < 5; r++) for (let c = -6; c <= 6; c++) { const sx = c * 1.1 + (r % 2) * .55, sy = -5.6 + r * 1.15; X.strokeStyle = '#4a2810'; X.lineWidth = .22; X.beginPath(); X.moveTo(sx - .55, sy); X.quadraticCurveTo(sx, sy + .8, sx + .55, sy); X.stroke(); D(sx, sy + .2, .14, '#d8a066aa'); } ELL(X, -2.4, -4.4, 1.6, .7, '#ffffff44', -.3); });
+    L('#3a1e0a', .35, -5.4, -.9, 0, .2, 5.4, -.9);
+  }
+  if (a === 'lamp') {
+    const strap = P(x => { x.moveTo(-6.6, .2); x.quadraticCurveTo(0, -1.4, 6.6, .2); x.lineTo(6.6, 2); x.quadraticCurveTo(0, .4, -6.6, 2); x.closePath(); });
+    T(strap, G(-1.4, 2, ['#5a5a70', '#35354a']));
+    clip(strap, () => { for (let i = -6; i <= 6; i += .8) L('#24243a', .18, i, -.6, i + .3, 2); L('#8a8aa8aa', .25, -5.6, .2, 0, -.7, 5.6, .2); });
+    const t = performance.now(); const fl = .85 + Math.sin(t / 160) * .08;
+    X.save(); X.globalAlpha = .28 * fl; X.fillStyle = '#fff3a0'; X.beginPath(); X.moveTo(1.6, -3.6); X.lineTo(12, -7.4); X.lineTo(12, .6); X.lineTo(1.6, -1.2); X.closePath(); X.fill(); X.restore();
+    T(rrP(-2.6, -4.2, 5.2, 4.2, 1.2), G(-4.2, 0, ['#8e8ea8', '#55556e', '#35354a']));
+    L('#c9c4d8aa', .3, -1.8, -3.6, 1.6, -3.6); D(-1.9, -.8, .22, '#c9c4d8'); D(1.9, -.8, .22, '#c9c4d8');
+    GLOW(X, .4, -2.2, 4.2 * fl, '#ffd23f', '99');
+    T(circleP(.4, -2.2, 1.55), G(-3.8, -.6, ['#ffffff', '#ffe680', '#f0b020']), 0, .4);
+    D(0, -2.7, .5, '#ffffff'); X.strokeStyle = '#d98a10'; X.lineWidth = .18; X.beginPath(); X.arc(.4, -2.2, 1, 0, 7); X.stroke();
+  }
+  if (a === 'knit') {
+    const body = P(x => { x.moveTo(-5.4, -1.4); x.bezierCurveTo(-5.6, -5.6, -2.8, -7.2, 0, -7.2); x.bezierCurveTo(2.8, -7.2, 5.6, -5.6, 5.4, -1.4); x.closePath(); });
+    T(body, G(-7.2, -1.4, ['#ff7a82', '#e8505b', '#b8323c']));
+    clip(body, () => { for (let r = 0; r < 6; r++) for (let c = -5; c <= 5; c++) { const vx = c * 1.05, vy = -6.8 + r * .95; L('#a8262f', .2, vx - .45, vy, vx, vy + .6, vx + .45, vy); L('#ff9aa0aa', .14, vx - .4, vy - .1, vx, vy + .4); } for (let c = -5; c <= 5; c++) D(c * 1.05 + .5, -3.6, .22, '#ffffff'); ELL(X, -2.6, -5.4, 1.2, .6, '#ffffff44', -.4); });
+    const rib = rrP(-5.9, -2.2, 11.8, 2.6, 1);
+    T(rib, G(-2.2, .4, ['#ffffff', '#e6e0ef']), .3);
+    clip(rib, () => { for (let i = -5.6; i <= 5.6; i += .7) L('#c9c0d8', .22, i, -2, i, .2); });
+    const pom = circleP(0, -8, 1.9); T(pom, G(-9.9, -6.1, ['#ffffff', '#ece6f4']), .3);
+    for (let k = 0; k < 14; k++) { const an = k / 14 * Math.PI * 2; L('#d8d0e4', .22, Math.cos(an) * 1.1, -8 + Math.sin(an) * 1.1, Math.cos(an) * 1.9, -8 + Math.sin(an) * 1.9); } D(-.6, -8.6, .45, '#ffffff');
+  }
+  if (a === 'straw') {
+    const brim = P(x => x.ellipse(0, -.9, 8.8, 2.3, 0, 0, 7));
+    T(brim, G(-3.2, 1.4, ['#f8e2a0', '#e9c46a', '#c89a3c']));
+    clip(brim, () => { for (let r = 1; r < 5; r++) { X.strokeStyle = '#b88a2a'; X.lineWidth = .16; X.beginPath(); X.ellipse(0, -.9, 8.8 - r * 1.2, 2.3 - r * .3, 0, 0, 7); X.stroke(); } for (let i = 0; i < 36; i++) { const an = i / 36 * Math.PI * 2; L('#d8b05a', .14, Math.cos(an) * 5, -.9 + Math.sin(an) * 1.3, Math.cos(an) * 8.8, -.9 + Math.sin(an) * 2.3); } L('#ffffff88', .35, -6.8, -2.1, 0, -3, 6.8, -2.1); });
+    for (let i = -8; i <= 8; i += 2.2) L('#c89a3c', .22, i, .9 + (8.8 - Math.abs(i)) * .02, i + .3, 1.6);
+    const crown = P(x => { x.moveTo(-4.6, -1.4); x.bezierCurveTo(-4.8, -5, -3.4, -5.8, 0, -5.8); x.bezierCurveTo(3.4, -5.8, 4.8, -5, 4.6, -1.4); x.quadraticCurveTo(0, -.4, -4.6, -1.4); x.closePath(); });
+    T(crown, G(-5.8, -1, ['#fbe9b0', '#f4d58d', '#d4a84a']));
+    clip(crown, () => { for (let r = 0; r < 6; r++) L('#c8983e', .2, -5, -5.4 + r * .8, 0, -5.6 + r * .8 + .3, 5, -5.4 + r * .8); for (let c = -5; c <= 5; c++) for (let r = 0; r < 6; r++) if ((c + r) % 2) L('#fff3cf99', .18, c * .9, -5.2 + r * .8, c * .9 + .5, -5.2 + r * .8); });
+    T(P(x => { x.moveTo(-4.7, -3); x.quadraticCurveTo(0, -2.1, 4.7, -3); x.lineTo(4.65, -1.6); x.quadraticCurveTo(0, -.7, -4.65, -1.6); x.closePath(); }), G(-3, -.8, ['#ff6f78', '#c2303b']), .2, .4);
+    T(P(x => { x.moveTo(3, -2.3); x.lineTo(5.6, -3.8); x.lineTo(5.4, -1.2); x.closePath(); }), '#e8505b', .2, .35); T(P(x => { x.moveTo(3, -2.3); x.lineTo(5.8, -.4); x.lineTo(3.8, -.3); x.closePath(); }), '#c2303b', .2, .35); T(circleP(3, -2.3, .7), '#ff6f78', .1, .35);
+  }
+  if (a === 'horn') {
+    for (const s of [-1, 1]) {
+      const h = P(x => { x.moveTo(s * 3.2, -.6); x.bezierCurveTo(s * 3.4, -3.6, s * 5.4, -5.4, s * 7.6, -8.6); x.bezierCurveTo(s * 7.4, -5.6, s * 7, -2.6, s * 5.8, -.2); x.closePath(); });
+      T(h, G(-8.6, 0, ['#c9b0e8', '#8a6aa8', '#4a2c66']));
+      clip(h, () => { for (let k = 0; k < 6; k++) { const yy = -1.2 - k * 1.2, xx = s * (3.6 + k * .62); L('#3a2050', .28, xx - s * .3, yy + .5, xx + s * 2.3, yy - .4); L('#e0d0f4aa', .16, xx - s * .2, yy + .15, xx + s * 2, yy - .7); } L('#ffffff88', .35, s * 4, -1.4, s * 5.6, -5, s * 7.2, -8); });
+      T(P(x => x.ellipse(s * 4.5, -.4, 1.8, .7, 0, 0, 7)), '#3a2050', .15, .35);
+    }
+    D(-7.4, -8.2, .25, '#ff4d6d'); D(7.4, -8.2, .25, '#ff4d6d');
+  }
+  if (a === 'crown') {
+    const body = P(x => { x.moveTo(-5.4, 0); x.lineTo(-5.8, -5.2); x.lineTo(-3, -3); x.lineTo(0, -6.8); x.lineTo(3, -3); x.lineTo(5.8, -5.2); x.lineTo(5.4, 0); x.quadraticCurveTo(0, .8, -5.4, 0); x.closePath(); });
+    T(body, G(-6.8, .6, ['#fff2a0', '#ffd23f', '#e0a020', '#b87a10']));
+    clip(body, () => { X.fillStyle = '#ffffff55'; X.beginPath(); X.moveTo(-5.6, -4.6); X.lineTo(-3.2, -2.6); X.lineTo(-2.6, -1.6); X.lineTo(-5.4, -1.8); X.closePath(); X.fill(); L('#b87a10', .25, -5.5, -1.6, 0, -1, 5.5, -1.6); for (let i = -4.5; i <= 4.5; i += 1.5) D(i, -.55 + Math.abs(i) * -.02, .2, '#fff7cf'); L('#b87a10', .2, -2.4, -2.4, -1.6, -3.4); L('#b87a10', .2, 2.4, -2.4, 1.6, -3.4); });
+    for (const [px, py] of [[-5.8, -5.2], [0, -6.8], [5.8, -5.2]]) { T(circleP(px, py - .6, .75), G(py - 1.4, py, ['#ffffff', '#e6e0ef']), .15, .35); D(px - .25, py - .85, .2, '#ffffff'); }
+    const gem = (gx, gy, r, c) => { T(P(x => { x.moveTo(gx, gy - r); x.lineTo(gx + r * .8, gy); x.lineTo(gx, gy + r); x.lineTo(gx - r * .8, gy); x.closePath(); }), G(gy - r, gy + r, [shade(c, 60), c, shade(c, -50)]), .1, .3); D(gx - r * .25, gy - r * .35, r * .25, '#ffffffdd'); };
+    gem(0, -3.2, 1.2, '#ff4d5e'); gem(-3.4, -1.8, .8, '#3fa0ff'); gem(3.4, -1.8, .8, '#3fd08a');
+    const tw = (performance.now() / 700) % 1; if (tw < .3) { const s2 = Math.sin(tw / .3 * Math.PI) * 1.4; L('#ffffff', .3, 2.2 - s2, -4.6, 2.2 + s2, -4.6); L('#ffffff', .3, 2.2, -4.6 - s2, 2.2, -4.6 + s2); }
+  }
+  X.restore();
 }
 async function kigae(inRoom) {
   checkTitles();
@@ -3517,23 +3692,25 @@ async function fishing() {
   scene = 'fish'; clearOv(); parts.length = 0; hero.vis = true; hero.dx = -40; hero.dy = 0; foe.vis = false; hud(); bgm('fish');
   const owned = Object.keys(save.cards).filter(w => byW[w]).map(w => byW[w]);
   const pool = owned.length >= 20 ? owned : owned.concat(playPool(area).filter(w => !save.cards[w.w]));
-  await say(`つりざおを かりた！　うきが しずんだら、${me.tts ? '聞こえた' : '出てきた'} ことばの 意味を えらぼう。（5回）`); await buttons(['はじめる']);
+  await say(`つりざおを かりた！　うきが しずんだら、${me.tts ? '聞こえた' : '出てきた'} ことばの 意味を えらぼう。（やめるまで 何回でも）`);
   let got = 0, coins = 0;
-  for (let i = 0; i < 5; i++) {
-    fishState.bite = 0; await say(`${i + 1}回目…　しーん…`); await sleep(700 + Math.random() * 900);
+  for (let i = 0; ; i++) {
+    fishState.bite = 0; fishState.cast = 0;
+    if (await buttons(['つりざおを なげる', i ? 'もう やめる' : 'やめておく']) === 1) break;
+    fishState.cast = 1; sfx('hop'); await say(`ぽちゃん！　${i + 1}回目…　しーん…`); await sleep(700 + Math.random() * 900);
     fishState.bite = 1; sfx('appear'); await say('うきが しずんだ！'); await sleep(400);
     const w = reviewPick(pool), ok = await quizWord(w, me.tts ? 2 : 0);
     fishState.bite = 0;
     if (ok) { const big = save.cards[w.w]?.lv === 2 ? 1 : 0, sz = 10 + (Math.random() * 30 | 0) + big * 15, c = 1 + (sz / 20 | 0); got++; coins += c; sfx('card'); await say(`つれた！　${ko(w.w)}（${esc(w.m)}）の さかな　${sz}cm　コイン +${c}`); me.fishBest = Math.max(me.fishBest || 0, sz); }
     else await say('にげられた…');
-    await sleep(700);
+    await sleep(500);
   }
   const fx1 = got && genLv(thNow()) >= 2 ? 1 : 0; foodAdd('fish', got + fx1); if (got) addGen(1);
   me.coins = (me.coins || 0) + coins; me.cnt.fish = (me.cnt.fish || 0) + got; store(); hud(); sfx('win');
   await say(`${got}ひき つれた！　食材の 魚 +${got + fx1}${fx1 ? '（元気な 村の おまけ）' : ''}　コイン +${coins}　（いちばん 大きいのは ${me.fishBest || 0}cm）`); await buttons(['村にもどる']);
-  hero.dx = 0; return goVil();
+  hero.dx = 0; fishState.cast = 1; return goVil();
 }
-const fishState = { bite: 0 };
+const fishState = { bite: 0, cast: 1 };
 let _pondBg = null; const pondBg = () => {
   const [c, x] = mkHi(W, H), R = rng(41), sh = P(x => { x.moveTo(150, H + 4); x.quadraticCurveTo(138, 160, 154, 146); x.quadraticCurveTo(170, 137, 206, 139); x.quadraticCurveTo(264, 133, W + 6, 138); x.lineTo(W + 6, H + 4); x.closePath(); });
   toonShape(x, sh, '#3f9fdc', 0, 2.6); x.save(); sh(x); x.clip(); x.fillStyle = VGRAD(x, 136, H, ['#7fd0f2', '#3f9fdc', '#2b78bd']); x.fillRect(130, 130, 200, 60); for (let i = 0; i < 40; i++) { const u = 150 + R() * 170, v = 140 + R() * 40; x.strokeStyle = '#ffffff77'; x.lineWidth = .6; x.beginPath(); x.moveTo(u, v); x.quadraticCurveTo(u + 4, v - 1.6, u + 8, v); x.stroke(); }
@@ -3546,6 +3723,7 @@ function drawFish(t) {
   const hx = hero.x - 40 + 14, hy = GY - 30, bx = 200, by = 156 + (fishState.bite ? 4 + Math.sin(t / 60) * 2 : Math.sin(t / 400));
   cx.drawImage(_pondBg || (_pondBg = pondBg()), 0, 0);
   for (let i = 0; i < 2; i++) { const u = 176 + ((t / (90 + i * 40) + i * 60) % 120), v = 160 + i * 10 + Math.sin(t / 700 + i) * 2; ELL(cx, u, v, 6, 1.8, '#1f4f8a55'); cx.fillStyle = '#1f4f8a55'; cx.beginPath(); cx.moveTo(u - 5, v); cx.lineTo(u - 9, v - 2); cx.lineTo(u - 9, v + 2); cx.fill(); }
+  if (!fishState.cast) { LINE(cx, INK, 2.6, hx + 1, hy + 2, hx + 7, hy - 22); LINE(cx, '#b5713a', 1.4, hx + 1, hy + 2, hx + 7, hy - 22); toonShape(cx, circleP(hx + 2.4, hy - 3, 2), '#c9c4d8', 0, .7); cx.strokeStyle = '#ffffffcc'; cx.lineWidth = .7; cx.beginPath(); cx.moveTo(hx + 7, hy - 22); cx.lineTo(hx + 7, hy - 12); cx.stroke(); toonShape(cx, circleP(hx + 7, hy - 10, 2.2), '#fff', 0, .8); return; } // なげる 前は、うきを さおの 先に ぶらさげて おく
   const rp = (t / 1400) % 1; cx.strokeStyle = `rgba(255,255,255,${.7 * (1 - rp)})`; cx.lineWidth = .8; cx.beginPath(); cx.ellipse(bx, by + 1, 3 + rp * 10, 1 + rp * 3.2, 0, 0, 7); cx.stroke();
   LINE(cx, INK, 2.6, hx + 1, hy + 2, hx + 7, hy - 22); LINE(cx, '#b5713a', 1.4, hx + 1, hy + 2, hx + 7, hy - 22); toonShape(cx, circleP(hx + 2.4, hy - 3, 2), '#c9c4d8', 0, .7);
   cx.strokeStyle = '#ffffffcc'; cx.lineWidth = .7; cx.beginPath(); cx.moveTo(hx + 7, hy - 22); cx.quadraticCurveTo((hx + bx) / 2, hy - 38, bx, by - 5); cx.stroke();
@@ -4210,18 +4388,19 @@ async function shop() {
   if (!await enterTown('mogura')) return;
   await say('もぐら「いらっしゃい。ぶきも ぼうぐも あるよ。」');
   while (true) {
-    const st = me.st, wn = WEAPONS[st.wep + 1], an = ARMORS[st.arm + 1];
-    msgEl.innerHTML = `もぐら「コインは ${me.coins || 0}まい だね。」<span class="tr">ぶき：${WEAPONS[st.wep].name}（ちから+${WEAPONS[st.wep].atk}）・ ぼうぐ：${ARMORS[st.arm].name}（まもり+${ARMORS[st.arm].def}）・ やくそう ${me.items.yaku}こ ・ ひかりの石 ${me.items.ishi}こ</span>`;
+    const st = me.st, wi = Math.min(WEAPONS.length - 1, wepOpenA() + 1), wn = wi > st.wep ? WEAPONS[wi] : null, ai = Math.min(ARMORS.length - 1, wepOpenA() + 1), an = ai > st.arm ? ARMORS[ai] : null, wNext = WEAPONS[wi + 1];
+    msgEl.innerHTML = `もぐら「コインは ${me.coins || 0}まい だね。」<span class="tr">ぶき：${(gearW() || WEAPONS[st.wep]).name}（ちから+${(gearW() || WEAPONS[st.wep]).atk}）・ ぼうぐ：${(gearA() || ARMORS[st.arm]).name}（まもり+${(gearA() || ARMORS[st.arm]).def}）・ やくそう ${me.items.yaku}こ ・ ひかりの石 ${me.items.ishi}こ</span>`;
     const dc = genLv(thNow()) >= 2 ? .8 : 1, goods = [['yaku', 'やくそう', Math.round(5 * dc), 'HPを 30 かいふく'], ['ishi', 'ひかりの石', Math.round(8 * dc), 'こたえが 光る']];
-    if (wn) goods.push(['wep', wn.name, wn.price, `ぶき　ちから+${wn.atk}${wn.mat ? `<br>素材：${matTxt(wn.mat)}` : ''}`, wn.mat]);
-    if (an) goods.push(['arm', an.name, an.price, `ぼうぐ　まもり+${an.def}${an.mat ? `<br>素材：${matTxt(an.mat)}` : ''}`, an.mat]);
+    if (wn) goods.push(['wep', wn.name, wn.price, `ぶき　ちから+${wn.atk}（いまの ぶき +${(gearW() || WEAPONS[st.wep]).atk}）${wn.mat ? `<br>素材：${matTxt(wn.mat)}` : ''}`, wn.mat]);
+    if (!wn && !an) msgEl.innerHTML += `<span class="tr">もぐら「${wNext ? `つぎの ぶき・ぼうぐは、${esc(AREAS[wNext.area].name)}まで 行けるように なったら 入荷するよ。` : 'いまの ぶきが いちばん いい ものだよ。'}」</span>`;
+    if (an) goods.push(['arm', an.name, an.price, `ぼうぐ　まもり+${an.def}（いまの ぼうぐ +${(gearA() || ARMORS[st.arm]).def}）${an.mat ? `<br>素材：${matTxt(an.mat)}` : ''}`, an.mat]);
     const i = await buttons(goods.map(g => `${g[1]}（${g[2]}コイン）<small>${g[3]}</small>`).concat(['村にもどる']), 'skills');
     if (i === goods.length) return goVil();
     const [k, nm, cost, , mat] = goods[i];
     if ((me.coins || 0) < cost) { sfx('miss'); await say('もぐら「コインが たりないみたい。まものを たおして あつめてね。」'); await sleep(700); continue; }
     if (!matOk(mat)) { sfx('miss'); await say(`もぐら「これを 作るには 素材が いるんだ。まものが おとすよ。」<span class="tr">${esc(matTxt(mat))}</span>`); await sleep(1100); continue; }
     me.coins -= cost; matPay(mat);
-    if (k === 'wep') { st.wep++; me.gear.w = null; } else if (k === 'arm') { st.arm++; me.gear.a = null; } else me.items[k]++;
+    if (k === 'wep') { st.wep = wi; me.gear.w = null; } else if (k === 'arm') { st.arm = ai; me.gear.a = null; } else me.items[k]++;
     store(); hud(); sfx('card');
     await say(`もぐら「まいど！」　${nm}を ${k === 'wep' || k === 'arm' ? 'そうびした！' : '手に入れた。'}`); await sleep(500);
   }
@@ -4469,6 +4648,8 @@ async function ownerSays(k, j) {
   ystate.bounce = 0; anim(300, p => ystate.bounce = Math.sin(p * Math.PI) * 3);
   speak(k); await say(`${esc(YT.ownerName)}「${ko(k)}」<span class="tr">${esc(j)}</span>`);
 }
+// 屋台の 代金：宿屋（6+Lv×2）と 同じ くらい。おべんとう（HP・MP ぜんぶ かいふく）の ねだん
+const yataiFee = () => 6 + (me.st ? me.st.lv : 1) * 2;
 async function yatai() {
   if (!YT) return home();
   scene = 'yatai'; clearOv(); parts.length = 0; amb.length = 0; foe.vis = false; foe.max = 0; hero.vis = true; hero.dx = 10; hero.dy = 0; ystate.food = 0; hud(); bgm('title');
@@ -4484,8 +4665,16 @@ async function yatai() {
   let miss = 0; const used = [];
   const memoHTML = () => `<div class="memo"><b>おつかいメモ</b>${memo.map(m => `<span>${esc(m)}</span>`).join('')}</div>`;
   await say(`${esc(YT.stall)}に やってきた。メモのとおりに ${esc(D.langName)}で ちゅうもんしよう。`);
-  acts.innerHTML = memoHTML() + '<div class="row"><button type="button">ちゅうもんする</button></div>';
-  await Q(new Promise(r => acts.querySelector('button').onclick = r)); sfx('sel');
+  // 挑戦するときに 代金を はらう（タガログ語の 屋台だけの ときは ただ）。できた 料理は おべんとうに なる
+  const fee = D.yataiOnly ? 0 : yataiFee();
+  acts.innerHTML = memoHTML() + `<div class="row"><button type="button" data-i="0">ちゅうもんする${fee ? `（${fee}コイン）` : ''}</button>${fee ? `<button type="button" data-i="1">${D.yataiOnly ? 'タイトルにもどる' : '村にもどる'}</button>` : ''}</div>`;
+  if (fee) msgEl.innerHTML += `<span class="tr">代金は ${fee}コイン（いま ${me.coins || 0}まい）。ちゅうもんが できたら おべんとうに して、次の ステージの はじめに HPと MPが ぜんぶ もどる。</span>`;
+  const go = await Q(new Promise(r => acts.querySelectorAll('button').forEach(b => b.onclick = () => r(+b.dataset.i)))); sfx('sel');
+  if (go === 1) return home();
+  if (fee) {
+    if ((me.coins || 0) < fee) { sfx('miss'); await say(`${esc(YT.ownerName)}「……」　コインが たりない。（${fee}コイン いる・いま ${me.coins || 0}まい）`); await buttons(['村にもどる']); return home(); }
+    me.coins -= fee; store(); hud();
+  }
   async function choose(opts, right, onWrong) { // opts: [{k,j?,note?}]
     while (true) {
       acts.innerHTML = memoHTML(); const box = document.createElement('div'); box.className = 'choices'; acts.appendChild(box);
@@ -4529,9 +4718,9 @@ async function yatai() {
   }
   ystate.food = cnt[1];
   const stars = miss === 0 ? 3 : miss <= 2 ? 2 : 1;
-  me.yatai = (me.yatai || 0) + 1; me.coins = (me.coins || 0) + 3; if (!D.yataiOnly) { addGen(2); me.meal = { id: 'yatai', j: food.m, ef: 'full', t: 'ステージの はじめに HPと MPが ぜんぶ もどる' }; } store(); hud(); bgm(null); sfx('win');
+  me.yatai = (me.yatai || 0) + 1; if (D.yataiOnly) me.coins = (me.coins || 0) + 3; if (!D.yataiOnly) { addGen(2); me.meal = { id: 'yatai', j: food.m, ef: 'full', t: 'ステージの はじめに HPと MPが ぜんぶ もどる' }; } store(); hud(); bgm(null); sfx('win');
   burst(200, 100, ['#ffd23f', '#ff5a2a', '#fff'], 22);
-  await say(`${food.m}を ${cnt[1]}つ 手に入れた！　ちゅうもん せいこう。コイン +3${D.yataiOnly ? '' : '<span class="tr">おべんとうに した。次の ステージの はじめに HPと MPが ぜんぶ もどる。</span>'}`);
+  await say(`${food.m}を ${cnt[1]}つ 手に入れた！　ちゅうもん せいこう。${D.yataiOnly ? "コイン +3" : ""}${D.yataiOnly ? '' : '<span class="tr">おべんとうに した。次の ステージの はじめに HPと MPが ぜんぶ もどる。</span>'}`);
   acts.innerHTML = `<div class="res">${[1, 2, 3].map(i => `<img alt="" src="${i <= stars ? starOn : starOff}">`).join('')}</div><div class="got phr">${used.filter(u => u.j).map(u => `<span>${ko(u.k)}${esc(u.j)}</span>`).join('')}</div>`;
   const box = document.createElement('div'); box.className = 'row'; acts.appendChild(box);
   box.innerHTML = `<button type="button" data-i="0">もう一度ちゅうもんする</button><button type="button" data-i="1">${D.yataiOnly ? 'タイトルにもどる' : '村にもどる'}</button>`;
@@ -5086,6 +5275,13 @@ const SMITH = [
   { id: 'a5', k: 'a', th: 5, name: 'くさりかたびら', def: 15, ab: 'forget', abT: 'わすれの じゅもんを ふせぐ' }
 ];
 SMITH.forEach(s => { s.price = Math.round(SMITH_REF[s.th] * .7); s.mat = [[s.th + 'n', 6], [s.th + 'r', 2]]; });
+// 鍛冶屋の ぶきは、作った（きたえなおした）エリアの 道具屋の ぶきより 15% 強い。先の エリアで きたえなおすと 強くなる
+const smithA = s => { const o = (me.ownedA || {})[s.id]; return o != null ? o : (me.owned || {})[s.id] ? s.th : area; };
+const smithWepAtk = a => { const b = WEAPONS[Math.min(WEAPONS.length - 1, a + 1)].atk; return Math.max(b + 1, Math.round(b * 1.15)); };
+const smithArmDef = a => { const b = ARMORS[Math.min(ARMORS.length - 1, a + 1)].def; return Math.max(b + 1, Math.round(b * 1.15)); };
+const smithVal = (s, a) => s.k === 'w' ? smithWepAtk(a) : smithArmDef(a);
+const smithPrice = (s, a) => Math.max(s.price, Math.round((s.k === 'w' ? WEAPONS : ARMORS)[Math.min(WEAPONS.length - 1, a + 1)].price * .7));
+SMITH.forEach(s => Object.defineProperty(s, s.k === 'w' ? 'atk' : 'def', { get: () => smithVal(s, smithA(s)) }));
 const SM = Object.fromEntries(SMITH.map(s => [s.id, s]));
 const gearW = () => me.gear && me.gear.w && SM[me.gear.w];
 const gearA = () => me.gear && me.gear.a && SM[me.gear.a];
@@ -5250,7 +5446,7 @@ async function smith() {
     me.owned = me.owned || {};
     const items = SMITH.filter(s => s.th === th), cos = COSTUME.find(c => c.th === th), fu = CRAFT_FURN.find(f => f.craft === th);
     msgEl.innerHTML = `${esc(A.name.replace(/ \d+$/, ''))}の かじや<span class="tr">コイン ${me.coins || 0}　素材：${esc(MATS[th].n)} ${matHave(th + 'n')}・${esc(MATS[th].r)} ${matHave(th + 'r')}（この あたりの まものが おとす。つよい まもの・ボスは ${esc(MATS[th].r)}も）</span>`;
-    const rows = items.map(s => me.owned[s.id] ? `${s.name}（もっている）<small>${s.k === 'w' ? 'ちから+' + s.atk : 'まもり+' + s.def}・${s.abT}</small>` : `${s.name}（${s.price}コイン）<small>${s.k === 'w' ? 'ぶき　ちから+' + s.atk : 'ぼうぐ　まもり+' + s.def}・${s.abT}<br>素材：${matTxt(s.mat)}</small>`);
+    const rows = items.map(s => me.owned[s.id] ? `${s.name}（もっている）<small>${(s.k === 'w' ? 'ちから+' + s.atk : 'まもり+' + s.def) + (smithA(s) < area ? `・きたえなおすと +${smithVal(s, area)}` : '')}・${s.abT}</small>` : `${s.name}（${smithPrice(s, area)}コイン）<small>${s.k === 'w' ? 'ぶき　ちから+' + s.atk : 'ぼうぐ　まもり+' + s.def}・${s.abT}<br>素材：${matTxt(s.mat)}</small>`);
     rows.push(((me.cos_have || {})[cos.id] ? `${cos.j}（もっている）<small>衣装。へやの「きがえ」で つけられる</small>` : `${cos.j}（衣装）<small>素材：${matTxt(cos.mat)}</small>`));
     rows.push(roomHas(fu.id) ? `${fu.j}（へやに ある）<small>家具</small>` : `${fu.j}（家具・${fu.p}コイン）<small>素材：${matTxt(fu.mat)}</small>`);
     rows.push('そうびを かえる');
@@ -5264,8 +5460,15 @@ async function smith() {
     };
     if (i < items.length) {
       const s = items[i];
-      if (me.owned[s.id]) { me.gear = me.gear || {}; me.gear[s.k] = s.id; store(); sfx('card'); await say(`${esc(s.name)}を そうびした！`); await sleep(500); continue; }
-      await pay(s.price, s.mat, () => { me.owned[s.id] = 1; me.gear = me.gear || {}; me.gear[s.k] = s.id; });
+      if (me.owned[s.id]) {
+        if (smithA(s) < area) {
+          const rp = smithPrice(s, area), j = await buttons(['そうびする', `きたえなおす（${rp}コイン・${s.k === 'w' ? 'ちから+' + s.atk : 'まもり+' + s.def} → +${smithVal(s, area)}）<small>素材：${matTxt(s.mat)}</small>`, 'やめる'], 'skills');
+          if (j === 2) continue;
+          if (j === 1) { const a0 = smithA(s); await pay(rp, s.mat, () => { me.ownedA = me.ownedA || {}; me.ownedA[s.id] = area; me.gear = me.gear || {}; me.gear[s.k] = s.id; }); if (smithA(s) !== a0) { await say(`カン！ カン！　${esc(s.name)}を きたえなおした！　${s.k === 'w' ? 'ちから+' + s.atk : 'まもり+' + s.def}`); await sleep(800); } continue; }
+        }
+        me.gear = me.gear || {}; me.gear[s.k] = s.id; store(); sfx('card'); await say(`${esc(s.name)}を そうびした！`); await sleep(500); continue;
+      }
+      await pay(smithPrice(s, area), s.mat, () => { me.owned[s.id] = 1; me.ownedA = me.ownedA || {}; me.ownedA[s.id] = area; me.gear = me.gear || {}; me.gear[s.k] = s.id; });
       if (me.owned[s.id]) { await say(`カン！ カン！　${esc(s.name)}が できた！　そうびした。<span class="tr">${esc(s.abT)}</span>`); await sleep(800); }
     } else if (i === items.length) {
       if ((me.cos_have || {})[cos.id]) { me.cos = cos.id; store(); sfx('card'); await say(`${esc(cos.j)}を つけた！`); await sleep(500); continue; }
@@ -5651,11 +5854,11 @@ async function nakayoshi() {
   await buttons(rows.concat(['とじる']), 'skills');
 }
 // 確認用（localhost だけ）
-if (location.hostname === 'localhost') window.wqV = { guild: () => { guildPos = null; return guild(); }, get me() { return me; }, get save() { return save; }, smith, cooking, partySwap, village, dropMat, addGen, COMP, TOWNS, kigae, myRoom, inn, shop, dojo: () => playGame(shuuren, goVil), goVil, startStage, bondTalk, thNow, genLv, party };
+if (location.hostname === 'localhost') window.wqV = { guild: () => { guildPos = null; return guild(); }, get me() { return me; }, get save() { return save; }, smith, cooking, partySwap, village, dropMat, addGen, COMP, TOWNS, kigae, myRoom, inn, shop, dojo: () => playGame(shuuren, goVil), goVil, startStage, fish: () => playGame(fishing, goVil), yatai: () => playGame(yatai, goVil), acc: a => { accDebug = a; }, chantCast, chantSentToks, chantPick, setMp: v => { mp = v; hud(); }, bondTalk, thNow, genLv, party };
 // ---------- 起動 ----------
 function start(d) {
   if (loadSave(d || {}) === false) return; me.items = Object.assign({ yaku: 0, ishi: 0 }, me.items);
-  me.st = Object.assign({ lv: 1, exp: 0, hp: null, mp: null, wep: 0, arm: 0 }, me.st); me.mat = me.mat || {}; me.food = Object.assign({ fish: 0, veg: 0 }, me.food); me.gear = me.gear || {}; stats();
+  me.st = Object.assign({ lv: 1, exp: 0, hp: null, mp: null, wep: 0, arm: 0 }, me.st); me.mat = me.mat || {}; me.food = Object.assign({ fish: 0, veg: 0 }, me.food); me.gear = me.gear || {}; if (me.st.wv !== 2) { me.st.wep = Math.min(me.st.wep || 0, wepOpenA() + 1, WEAPONS.length - 1); me.st.wv = 2; } if (me.st.av !== 2) { me.st.arm = Math.min(me.st.arm || 0, wepOpenA() + 1, ARMORS.length - 1); me.st.av = 2; } stats();
   hearts = me.st.hp ?? MAXH; mp = me.st.mp ?? MAXM; if (hearts <= 0) hearts = MAXH;
   if (MODE) store();
   sprReady.then(title);
